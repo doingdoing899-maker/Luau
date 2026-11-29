@@ -18,14 +18,14 @@ local SCRIPT_AUTHOR = "by QIIQII168"
 local TELEGRAM_HANDLE = "@qiiqii168"
 local TELEGRAM_URL = "https://t.me/qiiqii168"
 
--- រូបលើប៊ូតុងមូល QII (ឧទាហរណ៍: "rbxassetid://1236280328")
-local OPEN_BUTTON_IMAGE_ID = ""
+-- រូបលើប៊ូតុងមូល QII
+local OPEN_BUTTON_IMAGE_ID = "rbxassetid://5326906309"
 
--- រូប Logo Anime ក្នុងផ្ទាំងមេ (ឧទាហរណ៍: "rbxassetid://1236280328")
-local LOGO_IMAGE_ID = ""
+-- រូប Logo Anime ក្នុងផ្ទាំងមេ
+local LOGO_IMAGE_ID = "rbxassetid://5326906309"
 
--- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow (ឧទាហរណ៍: "rbxassetid://9760440177")
-local PANEL_BG_IMAGE_ID = ""
+-- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow
+local PANEL_BG_IMAGE_ID = "rbxassetid://5326906309"
 local PANEL_BG_TRANSPARENCY = 0.45
 
 local SETTINGS_FILE = "QIIQII168_kon_khmer_settings.json"
@@ -570,7 +570,7 @@ hubStatusNote.Position = UDim2.new(0, 8, 0, 100)
 hubStatusNote.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 hubStatusNote.BackgroundTransparency = hasBgPhoto and 0.35 or 0
 hubStatusNote.TextColor3 = Color3.fromRGB(185, 202, 228)
-hubStatusNote.Text = HUB_NAME .. " v4 Ready\nExit ESP Only • Notifications • Auto Save"
+hubStatusNote.Text = HUB_NAME .. " v5 Ready\nAsset 5326906309 • Exit ESP • Notifs"
 hubStatusNote.TextSize = 10
 hubStatusNote.Font = Enum.Font.GothamBold
 hubStatusNote.Parent = homeCard

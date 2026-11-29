@@ -24,7 +24,7 @@ local OPEN_BUTTON_IMAGE_ID = ""
 -- រូប Logo Anime ក្នុងផ្ទាំងមេ (ឧទាហរណ៍: "rbxassetid://1234567890")
 local LOGO_IMAGE_ID = ""
 
--- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow (ឧទាហរណ៍: "rbxassetid://1234567890")
+-- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow (ឧទាហរណ៍: "rbxassetid://9760440177")
 local PANEL_BG_IMAGE_ID = ""
 local PANEL_BG_TRANSPARENCY = 0.45
 

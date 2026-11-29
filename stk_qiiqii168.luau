@@ -19,13 +19,13 @@ local TELEGRAM_HANDLE = "@qiiqii168"
 local TELEGRAM_URL = "https://t.me/qiiqii168"
 
 -- រូបលើប៊ូតុងមូល QII
-local OPEN_BUTTON_IMAGE_ID = "rbxassetid://5326906309"
+local OPEN_BUTTON_IMAGE_ID = "rbxassetid://11424961500"
 
 -- រូប Logo Anime ក្នុងផ្ទាំងមេ
-local LOGO_IMAGE_ID = "rbxassetid://5326906309"
+local LOGO_IMAGE_ID = "rbxassetid://11424961500"
 
 -- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow
-local PANEL_BG_IMAGE_ID = "rbxassetid://5326906309"
+local PANEL_BG_IMAGE_ID = "rbxassetid://11424961500"
 local PANEL_BG_TRANSPARENCY = 0.45
 
 local SETTINGS_FILE = "QIIQII168_kon_khmer_settings.json"

@@ -21,7 +21,7 @@ local TELEGRAM_URL = "https://t.me/qiiqii168"
 -- រូបលើប៊ូតុងមូល QII (ឧទាហរណ៍: "rbxassetid://1236280328")
 local OPEN_BUTTON_IMAGE_ID = ""
 
--- រូប Logo Anime ក្នុងផ្ទាំងមេ (ឧទាហរណ៍: "rbxassetid://1234567890")
+-- រូប Logo Anime ក្នុងផ្ទាំងមេ (ឧទាហរណ៍: "rbxassetid://1236280328")
 local LOGO_IMAGE_ID = ""
 
 -- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow (ឧទាហរណ៍: "rbxassetid://9760440177")

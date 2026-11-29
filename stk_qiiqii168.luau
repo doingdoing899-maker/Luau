@@ -69,7 +69,7 @@ local jumpMultiplier = 1.0
 local jumpLockEnabled = false
 
 local boxNameMoveEnabled = false
-local lootExitEspEnabled = false
+local exitEspEnabled = false
 local spectateEnabled = false
 local spectateIndex = 0
 local panelOpen = true
@@ -77,8 +77,9 @@ local currentTabName = "Home"
 
 local pinnedKillerUserId = nil
 local visuals = {}
-local worldVisuals = {}
+local exitVisuals = {}
 local lastWorldScan = 0
+local notifToken = 0
 
 -- ================= SETTING SAVE / LOAD =================
 local function applySettingsTable(data)
@@ -110,8 +111,8 @@ local function applySettingsTable(data)
 	if type(data.boxNameMoveEnabled) == "boolean" then
 		boxNameMoveEnabled = data.boxNameMoveEnabled
 	end
-	if type(data.lootExitEspEnabled) == "boolean" then
-		lootExitEspEnabled = data.lootExitEspEnabled
+	if type(data.exitEspEnabled) == "boolean" then
+		exitEspEnabled = data.exitEspEnabled
 	end
 	if type(data.panelOpen) == "boolean" then
 		panelOpen = data.panelOpen
@@ -123,7 +124,7 @@ local function saveSettings()
 		speedMultiplier = speedMultiplier,
 		jumpMultiplier = jumpMultiplier,
 		boxNameMoveEnabled = boxNameMoveEnabled,
-		lootExitEspEnabled = lootExitEspEnabled,
+		exitEspEnabled = exitEspEnabled,
 		panelOpen = panelOpen,
 		themeIndex = currentThemeIndex,
 		compactScale = compactScale,
@@ -177,14 +178,12 @@ end
 
 loadSettings()
 
--- ================= COLORS (KILLER VS SURVIVOR + COINS/EXIT) =================
+-- ================= COLORS (KILLER VS SURVIVOR + EXIT) =================
 local KILLER_COLOR = Color3.fromRGB(255, 68, 82)
 local KILLER_OUTLINE = Color3.fromRGB(255, 175, 182)
 local SURVIVOR_COLOR = Color3.fromRGB(64, 196, 255)
 local SURVIVOR_OUTLINE = Color3.fromRGB(185, 236, 255)
 
-local COIN_COLOR = Color3.fromRGB(255, 208, 56)
-local COIN_OUTLINE = Color3.fromRGB(255, 242, 165)
 local EXIT_COLOR = Color3.fromRGB(62, 235, 130)
 local EXIT_OUTLINE = Color3.fromRGB(185, 255, 210)
 
@@ -302,6 +301,40 @@ fallbackText.TextSize = 12
 fallbackText.Font = Enum.Font.GothamBold
 fallbackText.Visible = (OPEN_BUTTON_IMAGE_ID == "")
 fallbackText.Parent = photoOpenBtn
+
+-- ================= NOTIFICATION TOAST =================
+local notifBanner = Instance.new("TextLabel")
+notifBanner.Name = "KonKhmerNotification"
+notifBanner.Size = UDim2.new(0, 240, 0, 26)
+notifBanner.Position = UDim2.new(0.5, -120, 0.13, 0)
+notifBanner.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
+notifBanner.BackgroundTransparency = 0.08
+notifBanner.TextColor3 = Color3.fromRGB(240, 246, 255)
+notifBanner.Text = ""
+notifBanner.TextSize = 10
+notifBanner.Font = Enum.Font.GothamBold
+notifBanner.Visible = false
+notifBanner.ZIndex = 13
+notifBanner.Parent = screenGui
+Instance.new("UICorner", notifBanner).CornerRadius = UDim.new(0, 7)
+
+local notifStroke = Instance.new("UIStroke")
+notifStroke.Color = Color3.fromRGB(62, 235, 130)
+notifStroke.Thickness = 1.2
+notifStroke.Parent = notifBanner
+
+local function notify(msg, accentCol)
+	notifToken = notifToken + 1
+	local currentToken = notifToken
+	notifBanner.Text = "• " .. tostring(msg)
+	notifStroke.Color = accentCol or Color3.fromRGB(62, 235, 130)
+	notifBanner.Visible = true
+	task.delay(2.4, function()
+		if notifToken == currentToken then
+			notifBanner.Visible = false
+		end
+	end)
+end
 
 -- ================= KILLER PROXIMITY ALERT BADGE =================
 local alertBanner = Instance.new("TextLabel")
@@ -528,6 +561,7 @@ copyTgBtn.MouseButton1Click:Connect(function()
 	else
 		copyTgBtn.Text = TELEGRAM_HANDLE .. " (" .. TELEGRAM_URL .. ")"
 	end
+	notify("Copied Telegram link", Color3.fromRGB(80, 165, 255))
 end)
 
 local hubStatusNote = Instance.new("TextLabel")
@@ -536,7 +570,7 @@ hubStatusNote.Position = UDim2.new(0, 8, 0, 100)
 hubStatusNote.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 hubStatusNote.BackgroundTransparency = hasBgPhoto and 0.35 or 0
 hubStatusNote.TextColor3 = Color3.fromRGB(185, 202, 228)
-hubStatusNote.Text = HUB_NAME .. " v3 Ready\nCoins/Exit ESP • Spectate • Auto Save"
+hubStatusNote.Text = HUB_NAME .. " v4 Ready\nExit ESP Only • Notifications • Auto Save"
 hubStatusNote.TextSize = 10
 hubStatusNote.Font = Enum.Font.GothamBold
 hubStatusNote.Parent = homeCard
@@ -765,6 +799,7 @@ local function setSpeed(mult)
 	if hum then
 		pcall(function() hum.WalkSpeed = BASE_SPEED * speedMultiplier end)
 	end
+	notify("Speed set to " .. tostring(mult) .. "x", Color3.fromRGB(64, 196, 255))
 end
 
 local function setJump(mult)
@@ -777,6 +812,7 @@ local function setJump(mult)
 	if hum then
 		applyJumpToHumanoid(hum)
 	end
+	notify("Jump set to " .. tostring(mult) .. "x", Color3.fromRGB(64, 196, 255))
 end
 
 s1Btn.MouseButton1Click:Connect(function() setSpeed(1.0) end)
@@ -791,6 +827,7 @@ saveSettingBtn.MouseButton1Click:Connect(function()
 	saveSettings()
 	saveSettingBtn.Text = "Saved ✓"
 	saveSettingBtn.BackgroundColor3 = Color3.fromRGB(34, 130, 68)
+	notify("Settings saved", Color3.fromRGB(62, 235, 130))
 	task.delay(1.2, function()
 		if saveSettingBtn then
 			local th = THEMES[currentThemeIndex] or THEMES[1]
@@ -800,7 +837,7 @@ saveSettingBtn.MouseButton1Click:Connect(function()
 	end)
 end)
 
--- ================= TAB 3: ITEMS (PLAYER ESP + COINS/EXIT ESP + SPECTATE + PIN) =================
+-- ================= TAB 3: ITEMS (PLAYER ESP + EXIT ESP ONLY + SPECTATE + PIN) =================
 local itemsCard = Instance.new("Frame")
 itemsCard.Size = UDim2.new(1, -14, 1, -14)
 itemsCard.Position = UDim2.new(0, 7, 0, 7)
@@ -818,7 +855,7 @@ local iTitle = Instance.new("TextLabel")
 iTitle.Size = UDim2.new(1, -14, 0, 20)
 iTitle.Position = UDim2.new(0, 8, 0, 3)
 iTitle.BackgroundTransparency = 1
-iTitle.Text = HUB_NAME .. " • ESP / COINS / EXIT"
+iTitle.Text = HUB_NAME .. " • ESP / EXIT ONLY"
 iTitle.TextColor3 = Color3.fromRGB(150, 170, 210)
 iTitle.TextSize = 10
 iTitle.Font = Enum.Font.GothamBold
@@ -843,16 +880,16 @@ nameMoveBoxBtn.Font = Enum.Font.GothamBold
 nameMoveBoxBtn.Parent = itemsCard
 Instance.new("UICorner", nameMoveBoxBtn).CornerRadius = UDim.new(0, 6)
 
-local lootExitBtn = Instance.new("TextButton")
-lootExitBtn.Size = UDim2.new(1, -16, 0, 24)
-lootExitBtn.Position = UDim2.new(0, 8, 0, 56)
-lootExitBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
-lootExitBtn.TextColor3 = Color3.fromRGB(255, 224, 115)
-lootExitBtn.Text = "ESP Coins & Exit : OFF"
-lootExitBtn.TextSize = 10
-lootExitBtn.Font = Enum.Font.GothamBold
-lootExitBtn.Parent = itemsCard
-Instance.new("UICorner", lootExitBtn).CornerRadius = UDim.new(0, 6)
+local exitEspBtn = Instance.new("TextButton")
+exitEspBtn.Size = UDim2.new(1, -16, 0, 24)
+exitEspBtn.Position = UDim2.new(0, 8, 0, 56)
+exitEspBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
+exitEspBtn.TextColor3 = Color3.fromRGB(130, 255, 175)
+exitEspBtn.Text = "ESP Exit Path : OFF"
+exitEspBtn.TextSize = 10
+exitEspBtn.Font = Enum.Font.GothamBold
+exitEspBtn.Parent = itemsCard
+Instance.new("UICorner", exitEspBtn).CornerRadius = UDim.new(0, 6)
 
 local spectateBtn = Instance.new("TextButton")
 spectateBtn.Size = UDim2.new(1, -16, 0, 24)
@@ -893,7 +930,7 @@ legendLabel.Position = UDim2.new(0, 8, 0, 141)
 legendLabel.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 legendLabel.BackgroundTransparency = hasBgPhoto and 0.35 or 0
 legendLabel.TextColor3 = Color3.fromRGB(215, 224, 242)
-legendLabel.Text = "Gold = Coin | Green = Exit"
+legendLabel.Text = "Green = Exit Path"
 legendLabel.TextSize = 10
 legendLabel.Font = Enum.Font.GothamBold
 legendLabel.Parent = itemsCard
@@ -923,6 +960,7 @@ spectateBtn.MouseButton1Click:Connect(function()
 
 	if #targets == 0 then
 		stopSpectate()
+		notify("No other player to spectate", Color3.fromRGB(255, 110, 126))
 		return
 	end
 
@@ -938,6 +976,7 @@ spectateBtn.MouseButton1Click:Connect(function()
 		end)
 		spectateBtn.Text = "Watching: " .. chosen.DisplayName
 		spectateBtn.BackgroundColor3 = Color3.fromRGB(34, 130, 68)
+		notify("Spectating " .. chosen.DisplayName, Color3.fromRGB(64, 196, 255))
 	end
 end)
 
@@ -964,6 +1003,7 @@ markKillerBtn.MouseButton1Click:Connect(function()
 	if bestPlr then
 		pinnedKillerUserId = bestPlr.UserId
 		legendLabel.Text = "Pinned [K]: " .. bestPlr.DisplayName
+		notify("Pinned killer: " .. bestPlr.DisplayName, Color3.fromRGB(255, 68, 82))
 	end
 end)
 
@@ -971,6 +1011,7 @@ clearMarksBtn.MouseButton1Click:Connect(function()
 	pinnedKillerUserId = nil
 	stopSpectate()
 	legendLabel.Text = "Mode: Auto Detect"
+	notify("Reset ESP & Spectate", Color3.fromRGB(215, 224, 242))
 end)
 
 -- ================= SIDEBAR TABS =================
@@ -1035,8 +1076,8 @@ local function refreshVisualButtonsUI()
 	nameMoveBoxBtn.Text = boxNameMoveEnabled and "Player ESP (Name/Box) : ON" or "Player ESP (Name/Box) : OFF"
 	nameMoveBoxBtn.BackgroundColor3 = boxNameMoveEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
 
-	lootExitBtn.Text = lootExitEspEnabled and "ESP Coins & Exit : ON" or "ESP Coins & Exit : OFF"
-	lootExitBtn.BackgroundColor3 = lootExitEspEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
+	exitEspBtn.Text = exitEspEnabled and "ESP Exit Path : ON" or "ESP Exit Path : OFF"
+	exitEspBtn.BackgroundColor3 = exitEspEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
 
 	sizeBtn.Text = compactScale and "85%" or "100%"
 	uiScale.Scale = compactScale and 0.85 or 1.0
@@ -1058,7 +1099,7 @@ resetSettingBtn.MouseButton1Click:Connect(function()
 	jumpMultiplier = 1.0
 	jumpLockEnabled = false
 	boxNameMoveEnabled = false
-	lootExitEspEnabled = false
+	exitEspEnabled = false
 	pinnedKillerUserId = nil
 	stopSpectate()
 
@@ -1080,12 +1121,14 @@ resetSettingBtn.MouseButton1Click:Connect(function()
 			end
 		end)
 	end
+	notify("All settings reset", Color3.fromRGB(255, 215, 95))
 end)
 
 sizeBtn.MouseButton1Click:Connect(function()
 	compactScale = not compactScale
 	refreshVisualButtonsUI()
 	saveSettings()
+	notify("UI Scale: " .. (compactScale and "85%" or "100%"), Color3.fromRGB(80, 165, 255))
 end)
 
 themeBtn.MouseButton1Click:Connect(function()
@@ -1095,6 +1138,8 @@ themeBtn.MouseButton1Click:Connect(function()
 	end
 	applyThemeVisuals()
 	saveSettings()
+	local th = THEMES[currentThemeIndex] or THEMES[1]
+	notify("Theme: " .. th.name, th.accent)
 end)
 
 tabHomeBtn.MouseButton1Click:Connect(function() selectTab("Home") end)
@@ -1121,12 +1166,14 @@ nameMoveBoxBtn.MouseButton1Click:Connect(function()
 	boxNameMoveEnabled = not boxNameMoveEnabled
 	refreshVisualButtonsUI()
 	saveSettings()
+	notify("Player ESP " .. (boxNameMoveEnabled and "ON" or "OFF"), Color3.fromRGB(64, 196, 255))
 end)
 
-lootExitBtn.MouseButton1Click:Connect(function()
-	lootExitEspEnabled = not lootExitEspEnabled
+exitEspBtn.MouseButton1Click:Connect(function()
+	exitEspEnabled = not exitEspEnabled
 	refreshVisualButtonsUI()
 	saveSettings()
+	notify("Exit Path ESP " .. (exitEspEnabled and "ON" or "OFF"), Color3.fromRGB(62, 235, 130))
 end)
 
 local function setPanelVisibility(state)
@@ -1137,96 +1184,92 @@ end
 
 closeBtn.MouseButton1Click:Connect(function()
 	setPanelVisibility(false)
+	notify("Menu hidden (tap QII button)", Color3.fromRGB(185, 200, 225))
 end)
 
 photoOpenBtn.MouseButton1Click:Connect(function()
 	setPanelVisibility(not panelOpen)
 end)
 
--- ================= ESP COINS & EXIT DOORS =================
-local function classifyWorldObject(obj)
-	if not (obj:IsA("BasePart") or obj:IsA("Model")) then return nil end
+-- ================= ESP EXIT PATH ONLY =================
+local function isExitObject(obj)
+	if not (obj:IsA("BasePart") or obj:IsA("Model")) then return false end
 	local lower = string.lower(obj.Name)
-	if string.find(lower, "coin", 1, true) or string.find(lower, "gem", 1, true) or string.find(lower, "loot", 1, true) or string.find(lower, "candy", 1, true) then
-		return "COIN"
-	end
-	if string.find(lower, "exit", 1, true) or string.find(lower, "escape", 1, true) then
-		return "EXIT"
-	end
-	return nil
+	return string.find(lower, "exit", 1, true) ~= nil or string.find(lower, "escape", 1, true) ~= nil
 end
 
-local function clearWorldVisuals()
-	for obj, item in pairs(worldVisuals) do
+local function clearExitVisuals()
+	for obj, item in pairs(exitVisuals) do
 		pcall(function()
 			if item.box then item.box:Destroy() end
 			if item.tag then item.tag:Destroy() end
 		end)
-		worldVisuals[obj] = nil
+		exitVisuals[obj] = nil
 	end
 end
 
-local function scanWorldObjects()
-	for obj, item in pairs(worldVisuals) do
+local function scanExitObjects()
+	for obj, item in pairs(exitVisuals) do
 		if not obj or not obj.Parent then
 			pcall(function()
 				if item.box then item.box:Destroy() end
 				if item.tag then item.tag:Destroy() end
 			end)
-			worldVisuals[obj] = nil
+			exitVisuals[obj] = nil
 		end
 	end
 
-	if not lootExitEspEnabled then
-		clearWorldVisuals()
+	if not exitEspEnabled then
+		clearExitVisuals()
 		return
 	end
 
+	local foundNew = 0
 	for _, desc in ipairs(workspace:GetDescendants()) do
-		if not worldVisuals[desc] then
-			local kind = classifyWorldObject(desc)
-			if kind then
-				local targetPart = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart")
-				if targetPart then
-					local isCoin = (kind == "COIN")
-					local box = Instance.new("Highlight")
-					box.Name = "WorldLootExitESP"
-					box.Adornee = desc
-					box.FillColor = isCoin and COIN_COLOR or EXIT_COLOR
-					box.OutlineColor = isCoin and COIN_OUTLINE or EXIT_OUTLINE
-					box.FillTransparency = 0.65
-					box.OutlineTransparency = 0.05
-					box.Parent = desc
+		if not exitVisuals[desc] and isExitObject(desc) then
+			local targetPart = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart")
+			if targetPart then
+				local box = Instance.new("Highlight")
+				box.Name = "ExitPathESP"
+				box.Adornee = desc
+				box.FillColor = EXIT_COLOR
+				box.OutlineColor = EXIT_OUTLINE
+				box.FillTransparency = 0.65
+				box.OutlineTransparency = 0.05
+				box.Parent = desc
 
-					local tag = Instance.new("BillboardGui")
-					tag.Name = "WorldLootExitTag"
-					tag.Adornee = targetPart
-					tag.Size = UDim2.new(0, 96, 0, 18)
-					tag.StudsOffset = Vector3.new(0, 1.5, 0)
-					tag.AlwaysOnTop = true
-					tag.Parent = targetPart
+				local tag = Instance.new("BillboardGui")
+				tag.Name = "ExitPathTag"
+				tag.Adornee = targetPart
+				tag.Size = UDim2.new(0, 96, 0, 18)
+				tag.StudsOffset = Vector3.new(0, 1.5, 0)
+				tag.AlwaysOnTop = true
+				tag.Parent = targetPart
 
-					local txt = Instance.new("TextLabel")
-					txt.Size = UDim2.new(1, 0, 1, 0)
-					txt.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
-					txt.BackgroundTransparency = 0.35
-					txt.TextColor3 = isCoin and COIN_COLOR or EXIT_COLOR
-					txt.TextSize = 10
-					txt.Font = Enum.Font.GothamBold
-					txt.Text = isCoin and "[COIN]" or "[EXIT]"
-					txt.Parent = tag
-					Instance.new("UICorner", txt).CornerRadius = UDim.new(0, 4)
+				local txt = Instance.new("TextLabel")
+				txt.Size = UDim2.new(1, 0, 1, 0)
+				txt.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+				txt.BackgroundTransparency = 0.35
+				txt.TextColor3 = EXIT_COLOR
+				txt.TextSize = 10
+				txt.Font = Enum.Font.GothamBold
+				txt.Text = "[EXIT]"
+				txt.Parent = tag
+				Instance.new("UICorner", txt).CornerRadius = UDim.new(0, 4)
 
-					worldVisuals[desc] = {
-						kind = kind,
-						part = targetPart,
-						box = box,
-						tag = tag,
-						txt = txt,
-					}
-				end
+				exitVisuals[desc] = {
+					part = targetPart,
+					box = box,
+					tag = tag,
+					txt = txt,
+				}
+				foundNew = foundNew + 1
 			end
 		end
+	end
+
+	if foundNew > 0 then
+		notify("Exit path detected (" .. tostring(foundNew) .. ")", Color3.fromRGB(62, 235, 130))
 	end
 end
 
@@ -1334,19 +1377,19 @@ RunService.RenderStepped:Connect(function()
 		local now = os.clock()
 		if now - lastWorldScan >= 1.5 then
 			lastWorldScan = now
-			scanWorldObjects()
+			scanExitObjects()
 		end
 
 		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 
-		if lootExitEspEnabled then
-			for _, wItem in pairs(worldVisuals) do
-				if wItem.part and wItem.part.Parent then
+		if exitEspEnabled then
+			for _, eItem in pairs(exitVisuals) do
+				if eItem.part and eItem.part.Parent then
 					local dStr = ""
 					if myRoot then
-						dStr = string.format(" %dm", math.floor((myRoot.Position - wItem.part.Position).Magnitude))
+						dStr = string.format(" %dm", math.floor((myRoot.Position - eItem.part.Position).Magnitude))
 					end
-					wItem.txt.Text = (wItem.kind == "COIN" and "[COIN]" or "[EXIT]") .. dStr
+					eItem.txt.Text = "[EXIT]" .. dStr
 				end
 			end
 		end
@@ -1405,6 +1448,6 @@ RunService.RenderStepped:Connect(function()
 			winStroke.Thickness = 1.4
 		end
 
-		legendLabel.Text = string.format("Alive: %d | Gold=Coin Green=Exit", aliveCount)
+		legendLabel.Text = string.format("Alive: %d | Green = Exit Path", aliveCount)
 	end)
 end)

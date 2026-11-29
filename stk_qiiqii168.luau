@@ -56,7 +56,7 @@ local THEMES = {
 }
 
 local currentThemeIndex = 1
-local compactScale = false
+local compactScale = true
 
 local BASE_SPEED = 16
 local BASE_JUMP_POWER = 50
@@ -69,57 +69,61 @@ local jumpMultiplier = 1.0
 local jumpLockEnabled = false
 
 local boxNameMoveEnabled = false
-local tracerLineEnabled = false
+local lootExitEspEnabled = false
+local spectateEnabled = false
+local spectateIndex = 0
 local panelOpen = true
 local currentTabName = "Home"
 
-local pinnedKillerUserId: number? = nil
+local pinnedKillerUserId = nil
 local visuals = {}
+local worldVisuals = {}
+local lastWorldScan = 0
 
 -- ================= SETTING SAVE / LOAD =================
-local function applySettingsTable(data: any)
-	if typeof(data) ~= "table" then return end
+local function applySettingsTable(data)
+	if type(data) ~= "table" then return end
 
-	if typeof(data.openButtonImageId) == "string" and data.openButtonImageId ~= "" then
+	if type(data.openButtonImageId) == "string" and data.openButtonImageId ~= "" then
 		OPEN_BUTTON_IMAGE_ID = data.openButtonImageId
 	end
-	if typeof(data.logoImageId) == "string" and data.logoImageId ~= "" then
+	if type(data.logoImageId) == "string" and data.logoImageId ~= "" then
 		LOGO_IMAGE_ID = data.logoImageId
 	end
-	if typeof(data.panelBgImageId) == "string" and data.panelBgImageId ~= "" then
+	if type(data.panelBgImageId) == "string" and data.panelBgImageId ~= "" then
 		PANEL_BG_IMAGE_ID = data.panelBgImageId
 	end
-	if typeof(data.themeIndex) == "number" and data.themeIndex >= 1 and data.themeIndex <= #THEMES then
+	if type(data.themeIndex) == "number" and data.themeIndex >= 1 and data.themeIndex <= #THEMES then
 		currentThemeIndex = math.floor(data.themeIndex)
 	end
-	if typeof(data.compactScale) == "boolean" then
+	if type(data.compactScale) == "boolean" then
 		compactScale = data.compactScale
 	end
-	if typeof(data.speedMultiplier) == "number" then
+	if type(data.speedMultiplier) == "number" then
 		speedMultiplier = data.speedMultiplier
 		speedLockEnabled = (speedMultiplier > 1.0)
 	end
-	if typeof(data.jumpMultiplier) == "number" then
+	if type(data.jumpMultiplier) == "number" then
 		jumpMultiplier = data.jumpMultiplier
 		jumpLockEnabled = (jumpMultiplier > 1.0)
 	end
-	if typeof(data.boxNameMoveEnabled) == "boolean" then
+	if type(data.boxNameMoveEnabled) == "boolean" then
 		boxNameMoveEnabled = data.boxNameMoveEnabled
 	end
-	if typeof(data.tracerLineEnabled) == "boolean" then
-		tracerLineEnabled = data.tracerLineEnabled
+	if type(data.lootExitEspEnabled) == "boolean" then
+		lootExitEspEnabled = data.lootExitEspEnabled
 	end
-	if typeof(data.panelOpen) == "boolean" then
+	if type(data.panelOpen) == "boolean" then
 		panelOpen = data.panelOpen
 	end
 end
 
-local function saveSettings(): boolean
+local function saveSettings()
 	local payload = {
 		speedMultiplier = speedMultiplier,
 		jumpMultiplier = jumpMultiplier,
 		boxNameMoveEnabled = boxNameMoveEnabled,
-		tracerLineEnabled = tracerLineEnabled,
+		lootExitEspEnabled = lootExitEspEnabled,
 		panelOpen = panelOpen,
 		themeIndex = currentThemeIndex,
 		compactScale = compactScale,
@@ -128,43 +132,44 @@ local function saveSettings(): boolean
 		panelBgImageId = PANEL_BG_IMAGE_ID,
 	}
 
-	localPlayer:SetAttribute("KON_KHMER_SavedSettings", HttpService:JSONEncode(payload))
+	pcall(function()
+		localPlayer:SetAttribute("KON_KHMER_SavedSettings", HttpService:JSONEncode(payload))
+	end)
 
-	if typeof(writefile) == "function" then
-		local ok = pcall(function()
+	if type(writefile) == "function" then
+		pcall(function()
 			writefile(SETTINGS_FILE, HttpService:JSONEncode(payload))
 		end)
-		return ok
 	end
-
-	return true
 end
 
 local function loadSettings()
-	if typeof(isfile) == "function" and typeof(readfile) == "function" then
+	if type(isfile) == "function" and type(readfile) == "function" then
 		local ok, content = pcall(function()
 			if isfile(SETTINGS_FILE) then
 				return readfile(SETTINGS_FILE)
 			end
 			return nil
 		end)
-		if ok and typeof(content) == "string" then
+		if ok and type(content) == "string" then
 			local decOk, decoded = pcall(function()
 				return HttpService:JSONDecode(content)
 			end)
-			if decOk and typeof(decoded) == "table" then
+			if decOk and type(decoded) == "table" then
 				applySettingsTable(decoded)
 				return
 			end
 		end
 	end
 
-	local attrJson = localPlayer:GetAttribute("KON_KHMER_SavedSettings")
-	if typeof(attrJson) == "string" then
+	local attrOk, attrJson = pcall(function()
+		return localPlayer:GetAttribute("KON_KHMER_SavedSettings")
+	end)
+	if attrOk and type(attrJson) == "string" then
 		local decOk, decoded = pcall(function()
 			return HttpService:JSONDecode(attrJson)
 		end)
-		if decOk and typeof(decoded) == "table" then
+		if decOk and type(decoded) == "table" then
 			applySettingsTable(decoded)
 		end
 	end
@@ -172,17 +177,23 @@ end
 
 loadSettings()
 
--- ================= COLORS (KILLER VS SURVIVOR) =================
+-- ================= COLORS (KILLER VS SURVIVOR + COINS/EXIT) =================
 local KILLER_COLOR = Color3.fromRGB(255, 68, 82)
 local KILLER_OUTLINE = Color3.fromRGB(255, 175, 182)
 local SURVIVOR_COLOR = Color3.fromRGB(64, 196, 255)
 local SURVIVOR_OUTLINE = Color3.fromRGB(185, 236, 255)
 
+local COIN_COLOR = Color3.fromRGB(255, 208, 56)
+local COIN_OUTLINE = Color3.fromRGB(255, 242, 165)
+local EXIT_COLOR = Color3.fromRGB(62, 235, 130)
+local EXIT_OUTLINE = Color3.fromRGB(185, 255, 210)
+
 local STRICT_KILLER_WORDS = {
 	"killer", "murder", "hunter", "machete", "cleaver", "chainsaw"
 }
 
-local function matchesStrictKiller(str: string): boolean
+local function matchesStrictKiller(str)
+	if type(str) ~= "string" then return false end
 	local lower = string.lower(str)
 	if string.find(lower, "surviv", 1, true) then
 		return false
@@ -195,17 +206,17 @@ local function matchesStrictKiller(str: string): boolean
 	return false
 end
 
-local function autoDetectKiller(plr: Player): boolean
+local function autoDetectKiller(plr)
 	if plr.Team and matchesStrictKiller(plr.Team.Name) then
 		return true
 	end
 
 	for attrName, attrVal in pairs(plr:GetAttributes()) do
-		local nLower = string.lower(attrName)
+		local nLower = string.lower(tostring(attrName))
 		if nLower == "role" or nLower == "team" or nLower == "iskiller" then
-			if typeof(attrVal) == "string" and matchesStrictKiller(attrVal) then
+			if type(attrVal) == "string" and matchesStrictKiller(attrVal) then
 				return true
-			elseif typeof(attrVal) == "boolean" and attrVal then
+			elseif type(attrVal) == "boolean" and attrVal then
 				return true
 			end
 		end
@@ -215,10 +226,10 @@ local function autoDetectKiller(plr: Player): boolean
 		if obj:IsA("ValueBase") then
 			local nLower = string.lower(obj.Name)
 			if nLower == "role" or nLower == "team" or nLower == "iskiller" then
-				local val = (obj :: any).Value
-				if typeof(val) == "string" and matchesStrictKiller(val) then
+				local val = obj.Value
+				if type(val) == "string" and matchesStrictKiller(val) then
 					return true
-				elseif typeof(val) == "boolean" and val then
+				elseif type(val) == "boolean" and val then
 					return true
 				end
 			end
@@ -228,11 +239,11 @@ local function autoDetectKiller(plr: Player): boolean
 	local char = plr.Character
 	if char then
 		for attrName, attrVal in pairs(char:GetAttributes()) do
-			local nLower = string.lower(attrName)
+			local nLower = string.lower(tostring(attrName))
 			if nLower == "role" or nLower == "team" or nLower == "iskiller" then
-				if typeof(attrVal) == "string" and matchesStrictKiller(attrVal) then
+				if type(attrVal) == "string" and matchesStrictKiller(attrVal) then
 					return true
-				elseif typeof(attrVal) == "boolean" and attrVal then
+				elseif type(attrVal) == "boolean" and attrVal then
 					return true
 				end
 			end
@@ -248,7 +259,7 @@ local function autoDetectKiller(plr: Player): boolean
 	return false
 end
 
-local function isPlayerKiller(plr: Player): boolean
+local function isPlayerKiller(plr)
 	if pinnedKillerUserId ~= nil then
 		return plr.UserId == pinnedKillerUserId
 	end
@@ -295,8 +306,8 @@ fallbackText.Parent = photoOpenBtn
 -- ================= KILLER PROXIMITY ALERT BADGE =================
 local alertBanner = Instance.new("TextLabel")
 alertBanner.Name = "KillerAlertBanner"
-alertBanner.Size = UDim2.new(0, 210, 0, 24)
-alertBanner.Position = UDim2.new(0.5, -105, 0.09, 0)
+alertBanner.Size = UDim2.new(0, 220, 0, 24)
+alertBanner.Position = UDim2.new(0.5, -110, 0.09, 0)
 alertBanner.BackgroundColor3 = Color3.fromRGB(185, 24, 42)
 alertBanner.BackgroundTransparency = 0.12
 alertBanner.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -311,7 +322,7 @@ Instance.new("UICorner", alertBanner).CornerRadius = UDim.new(0, 8)
 -- ================= MAIN WINDOW + BACKGROUND PHOTO =================
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainWindow"
-mainFrame.Size = UDim2.new(0, 354, 0, 266)
+mainFrame.Size = UDim2.new(0, 354, 0, 268)
 mainFrame.Position = UDim2.new(0.04, 0, 0.18, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(12, 15, 22)
 mainFrame.BorderSizePixel = 0
@@ -444,7 +455,7 @@ rightArea.BackgroundTransparency = 1
 rightArea.ZIndex = 2
 rightArea.Parent = bodyFrame
 
--- ================= TAB 1: HOME (WITH ANIME LOGO) =================
+-- ================= TAB 1: HOME =================
 local homeCard = Instance.new("Frame")
 homeCard.Size = UDim2.new(1, -14, 1, -14)
 homeCard.Position = UDim2.new(0, 7, 0, 7)
@@ -511,8 +522,8 @@ copyTgBtn.Parent = homeCard
 Instance.new("UICorner", copyTgBtn).CornerRadius = UDim.new(0, 6)
 
 copyTgBtn.MouseButton1Click:Connect(function()
-	if typeof(setclipboard) == "function" then
-		setclipboard(TELEGRAM_URL)
+	if type(setclipboard) == "function" then
+		pcall(function() setclipboard(TELEGRAM_URL) end)
 		copyTgBtn.Text = "Copied: " .. TELEGRAM_URL
 	else
 		copyTgBtn.Text = TELEGRAM_HANDLE .. " (" .. TELEGRAM_URL .. ")"
@@ -520,18 +531,18 @@ copyTgBtn.MouseButton1Click:Connect(function()
 end)
 
 local hubStatusNote = Instance.new("TextLabel")
-hubStatusNote.Size = UDim2.new(1, -16, 0, 62)
+hubStatusNote.Size = UDim2.new(1, -16, 0, 64)
 hubStatusNote.Position = UDim2.new(0, 8, 0, 100)
 hubStatusNote.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 hubStatusNote.BackgroundTransparency = hasBgPhoto and 0.35 or 0
 hubStatusNote.TextColor3 = Color3.fromRGB(185, 202, 228)
-hubStatusNote.Text = HUB_NAME .. " Ready\nKiller Alert • Speed/Jump • Auto Save"
+hubStatusNote.Text = HUB_NAME .. " v3 Ready\nCoins/Exit ESP • Spectate • Auto Save"
 hubStatusNote.TextSize = 10
 hubStatusNote.Font = Enum.Font.GothamBold
 hubStatusNote.Parent = homeCard
 Instance.new("UICorner", hubStatusNote).CornerRadius = UDim.new(0, 6)
 
--- ================= TAB 2: GENERAL (SPEED + JUMP + THEME + SAVE/RESET) =================
+-- ================= TAB 2: GENERAL =================
 local generalCard = Instance.new("Frame")
 generalCard.Size = UDim2.new(1, -14, 1, -14)
 generalCard.Position = UDim2.new(0, 7, 0, 7)
@@ -574,7 +585,7 @@ popStatus.Font = Enum.Font.GothamBold
 popStatus.Parent = generalCard
 Instance.new("UICorner", popStatus).CornerRadius = UDim.new(0, 6)
 
-local function bumpBadge(activeAny: boolean)
+local function bumpBadge(activeAny)
 	popStatus.Text = string.format(
 		"SPD: %s (%g)  |  JMP: %s",
 		speedMultiplier == 1.0 and "1x" or (speedMultiplier == 1.5 and "x1.5" or "x2"),
@@ -662,7 +673,7 @@ j15Btn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 j15Btn.TextColor3 = Color3.fromRGB(235, 240, 252)
 j15Btn.Text = "x1.5"
 j15Btn.TextSize = 11
-j1Btn.Font = Enum.Font.GothamBold
+j15Btn.Font = Enum.Font.GothamBold
 j15Btn.Parent = generalCard
 Instance.new("UICorner", j15Btn).CornerRadius = UDim.new(0, 6)
 
@@ -710,18 +721,20 @@ resetSettingBtn.Font = Enum.Font.GothamBold
 resetSettingBtn.Parent = generalCard
 Instance.new("UICorner", resetSettingBtn).CornerRadius = UDim.new(0, 6)
 
-local function applyJumpToHumanoid(hum: Humanoid)
+local function applyJumpToHumanoid(hum)
 	local desiredPower = BASE_JUMP_POWER * jumpMultiplier
 	local desiredHeight = BASE_JUMP_HEIGHT * jumpMultiplier
-	if hum.UseJumpPower then
-		if hum.JumpPower ~= desiredPower then
-			hum.JumpPower = desiredPower
+	pcall(function()
+		if hum.UseJumpPower then
+			if hum.JumpPower ~= desiredPower then
+				hum.JumpPower = desiredPower
+			end
+		else
+			if hum.JumpHeight ~= desiredHeight then
+				hum.JumpHeight = desiredHeight
+			end
 		end
-	else
-		if hum.JumpHeight ~= desiredHeight then
-			hum.JumpHeight = desiredHeight
-		end
-	end
+	end)
 end
 
 local function refreshSpeedButtons()
@@ -742,7 +755,7 @@ local function refreshJumpButtons()
 	j2Btn.BackgroundColor3 = (jumpMultiplier == 2.0) and activeBg or idleBg
 end
 
-local function setSpeed(mult: number)
+local function setSpeed(mult)
 	speedMultiplier = mult
 	speedLockEnabled = (mult > 1.0)
 	refreshSpeedButtons()
@@ -750,11 +763,11 @@ local function setSpeed(mult: number)
 	saveSettings()
 	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if hum then
-		hum.WalkSpeed = BASE_SPEED * speedMultiplier
+		pcall(function() hum.WalkSpeed = BASE_SPEED * speedMultiplier end)
 	end
 end
 
-local function setJump(mult: number)
+local function setJump(mult)
 	jumpMultiplier = mult
 	jumpLockEnabled = (mult > 1.0)
 	refreshJumpButtons()
@@ -787,7 +800,7 @@ saveSettingBtn.MouseButton1Click:Connect(function()
 	end)
 end)
 
--- ================= TAB 3: ITEMS (ESP + LINE + 1 KILLER PIN) =================
+-- ================= TAB 3: ITEMS (PLAYER ESP + COINS/EXIT ESP + SPECTATE + PIN) =================
 local itemsCard = Instance.new("Frame")
 itemsCard.Size = UDim2.new(1, -14, 1, -14)
 itemsCard.Position = UDim2.new(0, 7, 0, 7)
@@ -802,10 +815,10 @@ iStroke.Color = Color3.fromRGB(46, 58, 84)
 iStroke.Thickness = 1
 
 local iTitle = Instance.new("TextLabel")
-iTitle.Size = UDim2.new(1, -14, 0, 22)
-iTitle.Position = UDim2.new(0, 8, 0, 4)
+iTitle.Size = UDim2.new(1, -14, 0, 20)
+iTitle.Position = UDim2.new(0, 8, 0, 3)
 iTitle.BackgroundTransparency = 1
-iTitle.Text = HUB_NAME .. " • ESP & LINE"
+iTitle.Text = HUB_NAME .. " • ESP / COINS / EXIT"
 iTitle.TextColor3 = Color3.fromRGB(150, 170, 210)
 iTitle.TextSize = 10
 iTitle.Font = Enum.Font.GothamBold
@@ -814,36 +827,47 @@ iTitle.Parent = itemsCard
 
 local iDiv = Instance.new("Frame")
 iDiv.Size = UDim2.new(1, 0, 0, 1)
-iDiv.Position = UDim2.new(0, 0, 0, 27)
+iDiv.Position = UDim2.new(0, 0, 0, 24)
 iDiv.BackgroundColor3 = Color3.fromRGB(42, 53, 76)
 iDiv.BorderSizePixel = 0
 iDiv.Parent = itemsCard
 
 local nameMoveBoxBtn = Instance.new("TextButton")
-nameMoveBoxBtn.Size = UDim2.new(1, -16, 0, 28)
-nameMoveBoxBtn.Position = UDim2.new(0, 8, 0, 34)
+nameMoveBoxBtn.Size = UDim2.new(1, -16, 0, 24)
+nameMoveBoxBtn.Position = UDim2.new(0, 8, 0, 28)
 nameMoveBoxBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 nameMoveBoxBtn.TextColor3 = Color3.fromRGB(228, 233, 245)
-nameMoveBoxBtn.Text = "Name / Box / Move : OFF"
-nameMoveBoxBtn.TextSize = 11
+nameMoveBoxBtn.Text = "Player ESP (Name/Box) : OFF"
+nameMoveBoxBtn.TextSize = 10
 nameMoveBoxBtn.Font = Enum.Font.GothamBold
 nameMoveBoxBtn.Parent = itemsCard
 Instance.new("UICorner", nameMoveBoxBtn).CornerRadius = UDim.new(0, 6)
 
-local lineToggleBtn = Instance.new("TextButton")
-lineToggleBtn.Size = UDim2.new(1, -16, 0, 28)
-lineToggleBtn.Position = UDim2.new(0, 8, 0, 68)
-lineToggleBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
-lineToggleBtn.TextColor3 = Color3.fromRGB(228, 233, 245)
-lineToggleBtn.Text = "ESP Line (Tracer) : OFF"
-lineToggleBtn.TextSize = 11
-lineToggleBtn.Font = Enum.Font.GothamBold
-lineToggleBtn.Parent = itemsCard
-Instance.new("UICorner", lineToggleBtn).CornerRadius = UDim.new(0, 6)
+local lootExitBtn = Instance.new("TextButton")
+lootExitBtn.Size = UDim2.new(1, -16, 0, 24)
+lootExitBtn.Position = UDim2.new(0, 8, 0, 56)
+lootExitBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
+lootExitBtn.TextColor3 = Color3.fromRGB(255, 224, 115)
+lootExitBtn.Text = "ESP Coins & Exit : OFF"
+lootExitBtn.TextSize = 10
+lootExitBtn.Font = Enum.Font.GothamBold
+lootExitBtn.Parent = itemsCard
+Instance.new("UICorner", lootExitBtn).CornerRadius = UDim.new(0, 6)
+
+local spectateBtn = Instance.new("TextButton")
+spectateBtn.Size = UDim2.new(1, -16, 0, 24)
+spectateBtn.Position = UDim2.new(0, 8, 0, 84)
+spectateBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
+spectateBtn.TextColor3 = Color3.fromRGB(228, 233, 245)
+spectateBtn.Text = "Spectate Player : OFF"
+spectateBtn.TextSize = 10
+spectateBtn.Font = Enum.Font.GothamBold
+spectateBtn.Parent = itemsCard
+Instance.new("UICorner", spectateBtn).CornerRadius = UDim.new(0, 6)
 
 local markKillerBtn = Instance.new("TextButton")
-markKillerBtn.Size = UDim2.new(0, 138, 0, 28)
-markKillerBtn.Position = UDim2.new(0, 8, 0, 102)
+markKillerBtn.Size = UDim2.new(0, 134, 0, 24)
+markKillerBtn.Position = UDim2.new(0, 8, 0, 112)
 markKillerBtn.BackgroundColor3 = Color3.fromRGB(68, 26, 34)
 markKillerBtn.TextColor3 = Color3.fromRGB(255, 155, 165)
 markKillerBtn.Text = "Pin Nearest (1 Killer)"
@@ -853,11 +877,11 @@ markKillerBtn.Parent = itemsCard
 Instance.new("UICorner", markKillerBtn).CornerRadius = UDim.new(0, 6)
 
 local clearMarksBtn = Instance.new("TextButton")
-clearMarksBtn.Size = UDim2.new(0, 70, 0, 28)
-clearMarksBtn.Position = UDim2.new(1, -78, 0, 102)
+clearMarksBtn.Size = UDim2.new(0, 74, 0, 24)
+clearMarksBtn.Position = UDim2.new(1, -82, 0, 112)
 clearMarksBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 clearMarksBtn.TextColor3 = Color3.fromRGB(205, 215, 235)
-clearMarksBtn.Text = "Auto Mode"
+clearMarksBtn.Text = "Reset ESP"
 clearMarksBtn.TextSize = 10
 clearMarksBtn.Font = Enum.Font.GothamBold
 clearMarksBtn.Parent = itemsCard
@@ -865,24 +889,66 @@ Instance.new("UICorner", clearMarksBtn).CornerRadius = UDim.new(0, 6)
 
 local legendLabel = Instance.new("TextLabel")
 legendLabel.Size = UDim2.new(1, -16, 0, 24)
-legendLabel.Position = UDim2.new(0, 8, 0, 136)
+legendLabel.Position = UDim2.new(0, 8, 0, 141)
 legendLabel.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 legendLabel.BackgroundTransparency = hasBgPhoto and 0.35 or 0
 legendLabel.TextColor3 = Color3.fromRGB(215, 224, 242)
-legendLabel.Text = "Alert <= 35m | Blue = Surv"
+legendLabel.Text = "Gold = Coin | Green = Exit"
 legendLabel.TextSize = 10
 legendLabel.Font = Enum.Font.GothamBold
 legendLabel.Parent = itemsCard
 Instance.new("UICorner", legendLabel).CornerRadius = UDim.new(0, 6)
 
+local function stopSpectate()
+	spectateEnabled = false
+	spectateBtn.Text = "Spectate Player : OFF"
+	spectateBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if cam and hum then
+			cam.CameraType = Enum.CameraType.Custom
+			cam.CameraSubject = hum
+		end
+	end)
+end
+
+spectateBtn.MouseButton1Click:Connect(function()
+	local targets = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= localPlayer and p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+			table.insert(targets, p)
+		end
+	end
+
+	if #targets == 0 then
+		stopSpectate()
+		return
+	end
+
+	spectateEnabled = true
+	spectateIndex = (spectateIndex % #targets) + 1
+	local chosen = targets[spectateIndex]
+	local targetHum = chosen.Character:FindFirstChildOfClass("Humanoid")
+	if targetHum then
+		pcall(function()
+			local cam = workspace.CurrentCamera
+			cam.CameraType = Enum.CameraType.Custom
+			cam.CameraSubject = targetHum
+		end)
+		spectateBtn.Text = "Watching: " .. chosen.DisplayName
+		spectateBtn.BackgroundColor3 = Color3.fromRGB(34, 130, 68)
+	end
+end)
+
 markKillerBtn.MouseButton1Click:Connect(function()
-	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local bestPlr: Player? = nil
+	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+	local bestPlr = nil
 	local bestDist = math.huge
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= localPlayer and p.Character then
-			local r = p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local r = p.Character:FindFirstChild("HumanoidRootPart")
 			if r and myRoot then
 				local d = (myRoot.Position - r.Position).Magnitude
 				if d < bestDist then
@@ -903,10 +969,11 @@ end)
 
 clearMarksBtn.MouseButton1Click:Connect(function()
 	pinnedKillerUserId = nil
+	stopSpectate()
 	legendLabel.Text = "Mode: Auto Detect"
 end)
 
--- ================= SIDEBAR TABS (Home / General / Items) =================
+-- ================= SIDEBAR TABS =================
 local tabHomeBtn = Instance.new("TextButton")
 tabHomeBtn.Size = UDim2.new(1, -10, 0, 30)
 tabHomeBtn.Position = UDim2.new(0, 5, 0, 8)
@@ -965,17 +1032,17 @@ local function applyThemeVisuals()
 end
 
 local function refreshVisualButtonsUI()
-	nameMoveBoxBtn.Text = boxNameMoveEnabled and "Name / Box / Move : ON" or "Name / Box / Move : OFF"
+	nameMoveBoxBtn.Text = boxNameMoveEnabled and "Player ESP (Name/Box) : ON" or "Player ESP (Name/Box) : OFF"
 	nameMoveBoxBtn.BackgroundColor3 = boxNameMoveEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
 
-	lineToggleBtn.Text = tracerLineEnabled and "ESP Line (Tracer) : ON" or "ESP Line (Tracer) : OFF"
-	lineToggleBtn.BackgroundColor3 = tracerLineEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
+	lootExitBtn.Text = lootExitEspEnabled and "ESP Coins & Exit : ON" or "ESP Coins & Exit : OFF"
+	lootExitBtn.BackgroundColor3 = lootExitEspEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
 
 	sizeBtn.Text = compactScale and "85%" or "100%"
 	uiScale.Scale = compactScale and 0.85 or 1.0
 end
 
-local function selectTab(tabName: string)
+local function selectTab(tabName)
 	currentTabName = tabName
 	homeCard.Visible = (tabName == "Home")
 	generalCard.Visible = (tabName == "General")
@@ -991,8 +1058,9 @@ resetSettingBtn.MouseButton1Click:Connect(function()
 	jumpMultiplier = 1.0
 	jumpLockEnabled = false
 	boxNameMoveEnabled = false
-	tracerLineEnabled = false
+	lootExitEspEnabled = false
 	pinnedKillerUserId = nil
+	stopSpectate()
 
 	refreshSpeedButtons()
 	refreshJumpButtons()
@@ -1003,12 +1071,14 @@ resetSettingBtn.MouseButton1Click:Connect(function()
 
 	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if hum then
-		hum.WalkSpeed = BASE_SPEED
-		if hum.UseJumpPower then
-			hum.JumpPower = BASE_JUMP_POWER
-		else
-			hum.JumpHeight = BASE_JUMP_HEIGHT
-		end
+		pcall(function()
+			hum.WalkSpeed = BASE_SPEED
+			if hum.UseJumpPower then
+				hum.JumpPower = BASE_JUMP_POWER
+			else
+				hum.JumpHeight = BASE_JUMP_HEIGHT
+			end
+		end)
 	end
 end)
 
@@ -1019,7 +1089,7 @@ sizeBtn.MouseButton1Click:Connect(function()
 end)
 
 themeBtn.MouseButton1Click:Connect(function()
-	currentThemeIndex += 1
+	currentThemeIndex = currentThemeIndex + 1
 	if currentThemeIndex > #THEMES then
 		currentThemeIndex = 1
 	end
@@ -1053,13 +1123,13 @@ nameMoveBoxBtn.MouseButton1Click:Connect(function()
 	saveSettings()
 end)
 
-lineToggleBtn.MouseButton1Click:Connect(function()
-	tracerLineEnabled = not tracerLineEnabled
+lootExitBtn.MouseButton1Click:Connect(function()
+	lootExitEspEnabled = not lootExitEspEnabled
 	refreshVisualButtonsUI()
 	saveSettings()
 end)
 
-local function setPanelVisibility(state: boolean)
+local function setPanelVisibility(state)
 	panelOpen = state
 	mainFrame.Visible = panelOpen
 	saveSettings()
@@ -1073,10 +1143,97 @@ photoOpenBtn.MouseButton1Click:Connect(function()
 	setPanelVisibility(not panelOpen)
 end)
 
--- ================= ESP (KILLER VS SURVIVOR + NAME + BOX + MOVE + LINE) =================
-local function getMoveLabel(hum: Humanoid): string
-	local st = hum:GetState()
-	if st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall then
+-- ================= ESP COINS & EXIT DOORS =================
+local function classifyWorldObject(obj)
+	if not (obj:IsA("BasePart") or obj:IsA("Model")) then return nil end
+	local lower = string.lower(obj.Name)
+	if string.find(lower, "coin", 1, true) or string.find(lower, "gem", 1, true) or string.find(lower, "loot", 1, true) or string.find(lower, "candy", 1, true) then
+		return "COIN"
+	end
+	if string.find(lower, "exit", 1, true) or string.find(lower, "escape", 1, true) then
+		return "EXIT"
+	end
+	return nil
+end
+
+local function clearWorldVisuals()
+	for obj, item in pairs(worldVisuals) do
+		pcall(function()
+			if item.box then item.box:Destroy() end
+			if item.tag then item.tag:Destroy() end
+		end)
+		worldVisuals[obj] = nil
+	end
+end
+
+local function scanWorldObjects()
+	for obj, item in pairs(worldVisuals) do
+		if not obj or not obj.Parent then
+			pcall(function()
+				if item.box then item.box:Destroy() end
+				if item.tag then item.tag:Destroy() end
+			end)
+			worldVisuals[obj] = nil
+		end
+	end
+
+	if not lootExitEspEnabled then
+		clearWorldVisuals()
+		return
+	end
+
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if not worldVisuals[desc] then
+			local kind = classifyWorldObject(desc)
+			if kind then
+				local targetPart = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart")
+				if targetPart then
+					local isCoin = (kind == "COIN")
+					local box = Instance.new("Highlight")
+					box.Name = "WorldLootExitESP"
+					box.Adornee = desc
+					box.FillColor = isCoin and COIN_COLOR or EXIT_COLOR
+					box.OutlineColor = isCoin and COIN_OUTLINE or EXIT_OUTLINE
+					box.FillTransparency = 0.65
+					box.OutlineTransparency = 0.05
+					box.Parent = desc
+
+					local tag = Instance.new("BillboardGui")
+					tag.Name = "WorldLootExitTag"
+					tag.Adornee = targetPart
+					tag.Size = UDim2.new(0, 96, 0, 18)
+					tag.StudsOffset = Vector3.new(0, 1.5, 0)
+					tag.AlwaysOnTop = true
+					tag.Parent = targetPart
+
+					local txt = Instance.new("TextLabel")
+					txt.Size = UDim2.new(1, 0, 1, 0)
+					txt.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+					txt.BackgroundTransparency = 0.35
+					txt.TextColor3 = isCoin and COIN_COLOR or EXIT_COLOR
+					txt.TextSize = 10
+					txt.Font = Enum.Font.GothamBold
+					txt.Text = isCoin and "[COIN]" or "[EXIT]"
+					txt.Parent = tag
+					Instance.new("UICorner", txt).CornerRadius = UDim.new(0, 4)
+
+					worldVisuals[desc] = {
+						kind = kind,
+						part = targetPart,
+						box = box,
+						tag = tag,
+						txt = txt,
+					}
+				end
+			end
+		end
+	end
+end
+
+-- ================= ESP PLAYERS =================
+local function getMoveLabel(hum)
+	local ok, st = pcall(function() return hum:GetState() end)
+	if ok and (st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall) then
 		return "Air"
 	elseif hum.MoveDirection.Magnitude > 0.05 then
 		return "Walk"
@@ -1085,70 +1242,64 @@ local function getMoveLabel(hum: Humanoid): string
 	end
 end
 
-local function cleanupPlayer(plr: Player)
+local function cleanupPlayer(plr)
 	local item = visuals[plr]
 	if item then
-		if item.box then item.box:Destroy() end
-		if item.tag then item.tag:Destroy() end
-		if item.lineFrame then item.lineFrame:Destroy() end
+		pcall(function()
+			if item.box then item.box:Destroy() end
+			if item.tag then item.tag:Destroy() end
+		end)
 		visuals[plr] = nil
 	end
 end
 
-local function attachPlayer(plr: Player)
+local function attachPlayer(plr)
 	if plr == localPlayer then return end
 
-	local function onChar(char: Model)
+	local function onChar(char)
 		cleanupPlayer(plr)
-		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
-		local head = char:WaitForChild("Head", 5) :: BasePart?
-		if not hum or not head then return end
+		task.spawn(function()
+			local hum = char:WaitForChild("Humanoid", 6)
+			local head = char:WaitForChild("Head", 6)
+			if not hum or not head then return end
 
-		local box = Instance.new("Highlight")
-		box.Name = "RoleBoxESP"
-		box.Adornee = char
-		box.FillTransparency = 0.8
-		box.OutlineTransparency = 0.1
-		box.Enabled = boxNameMoveEnabled
-		box.Parent = char
+			local box = Instance.new("Highlight")
+			box.Name = "RoleBoxESP"
+			box.Adornee = char
+			box.FillTransparency = 0.8
+			box.OutlineTransparency = 0.1
+			box.Enabled = boxNameMoveEnabled
+			box.Parent = char
 
-		local tag = Instance.new("BillboardGui")
-		tag.Name = "RoleNameTag"
-		tag.Adornee = head
-		tag.Size = UDim2.new(0, 132, 0, 22)
-		tag.StudsOffset = Vector3.new(0, 1.8, 0)
-		tag.AlwaysOnTop = true
-		tag.Enabled = boxNameMoveEnabled
-		tag.Parent = head
+			local tag = Instance.new("BillboardGui")
+			tag.Name = "RoleNameTag"
+			tag.Adornee = head
+			tag.Size = UDim2.new(0, 132, 0, 22)
+			tag.StudsOffset = Vector3.new(0, 1.8, 0)
+			tag.AlwaysOnTop = true
+			tag.Enabled = boxNameMoveEnabled
+			tag.Parent = head
 
-		local txt = Instance.new("TextLabel")
-		txt.Size = UDim2.new(1, 0, 1, 0)
-		txt.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
-		txt.BackgroundTransparency = 0.3
-		txt.TextSize = 11
-		txt.TextScaled = false
-		txt.TextTruncate = Enum.TextTruncate.AtEnd
-		txt.Font = Enum.Font.GothamBold
-		txt.Text = plr.DisplayName
-		txt.Parent = tag
-		Instance.new("UICorner", txt).CornerRadius = UDim.new(0, 5)
+			local txt = Instance.new("TextLabel")
+			txt.Size = UDim2.new(1, 0, 1, 0)
+			txt.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+			txt.BackgroundTransparency = 0.3
+			txt.TextSize = 11
+			txt.TextScaled = false
+			txt.TextTruncate = Enum.TextTruncate.AtEnd
+			txt.Font = Enum.Font.GothamBold
+			txt.Text = plr.DisplayName
+			txt.Parent = tag
+			Instance.new("UICorner", txt).CornerRadius = UDim.new(0, 5)
 
-		local lineFrame = Instance.new("Frame")
-		lineFrame.Name = "RoleTracerLine"
-		lineFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-		lineFrame.BorderSizePixel = 0
-		lineFrame.Visible = false
-		lineFrame.ZIndex = 1
-		lineFrame.Parent = screenGui
-
-		visuals[plr] = {
-			char = char,
-			hum = hum,
-			box = box,
-			tag = tag,
-			txt = txt,
-			lineFrame = lineFrame,
-		}
+			visuals[plr] = {
+				char = char,
+				hum = hum,
+				box = box,
+				tag = tag,
+				txt = txt,
+			}
+		end)
 	end
 
 	if plr.Character then
@@ -1165,87 +1316,95 @@ Players.PlayerRemoving:Connect(cleanupPlayer)
 
 -- ================= MAIN LOOP =================
 RunService.RenderStepped:Connect(function()
-	local myChar = localPlayer.Character
-	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-	if myHum then
-		if speedLockEnabled then
-			local dSpeed = BASE_SPEED * speedMultiplier
-			if myHum.WalkSpeed ~= dSpeed then
-				myHum.WalkSpeed = dSpeed
+	pcall(function()
+		local myChar = localPlayer.Character
+		local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+		if myHum then
+			if speedLockEnabled then
+				local dSpeed = BASE_SPEED * speedMultiplier
+				if myHum.WalkSpeed ~= dSpeed then
+					myHum.WalkSpeed = dSpeed
+				end
+			end
+			if jumpLockEnabled then
+				applyJumpToHumanoid(myHum)
 			end
 		end
-		if jumpLockEnabled then
-			applyJumpToHumanoid(myHum)
-		end
-	end
 
-	camera = workspace.CurrentCamera
-	local vp = camera and camera.ViewportSize or Vector2.new(1280, 720)
-	local origin = Vector2.new(vp.X * 0.5, vp.Y * 0.85)
-	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart") :: BasePart?
-
-	local nearestKillerDist = math.huge
-	local nearestKillerName = ""
-
-	for plr, item in pairs(visuals) do
-		local char = item.char :: Model
-		local hum = item.hum :: Humanoid
-		local alive = plr.Parent ~= nil and char.Parent ~= nil and hum.Health > 0
-
-		local isKiller = isPlayerKiller(plr)
-		local mainCol = isKiller and KILLER_COLOR or SURVIVOR_COLOR
-		local outCol = isKiller and KILLER_OUTLINE or SURVIVOR_OUTLINE
-
-		item.box.FillColor = mainCol
-		item.box.OutlineColor = outCol
-		item.txt.TextColor3 = isKiller and Color3.fromRGB(255, 115, 125) or Color3.fromRGB(115, 215, 255)
-		item.lineFrame.BackgroundColor3 = mainCol
-
-		local showBoxTag = alive and boxNameMoveEnabled
-		item.box.Enabled = showBoxTag
-		item.tag.Enabled = showBoxTag
-
-		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local distStuds: number? = nil
-		if myRoot and root then
-			distStuds = (myRoot.Position - root.Position).Magnitude
+		local now = os.clock()
+		if now - lastWorldScan >= 1.5 then
+			lastWorldScan = now
+			scanWorldObjects()
 		end
 
-		if alive and isKiller and distStuds and distStuds < nearestKillerDist then
-			nearestKillerDist = distStuds
-			nearestKillerName = plr.DisplayName
-		end
+		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 
-		if showBoxTag then
-			local distStr = distStuds and string.format(" %dm", math.floor(distStuds)) or ""
-			local roleTag = isKiller and "[KILLER]" or "[SURV]"
-			item.txt.Text = string.format("%s %s • %s%s", roleTag, plr.DisplayName, getMoveLabel(hum), distStr)
-		end
-
-		local showLine = alive and tracerLineEnabled and camera ~= nil and root ~= nil
-		if showLine then
-			local screenPos, onScreen = camera:WorldToViewportPoint(root.Position)
-			if onScreen and screenPos.Z > 0 then
-				local targetPt = Vector2.new(screenPos.X, screenPos.Y)
-				local delta = targetPt - origin
-				local dist = delta.Magnitude
-				local angleDeg = math.deg(math.atan2(delta.Y, delta.X))
-				item.lineFrame.Size = UDim2.new(0, dist, 0, 1.5)
-				item.lineFrame.Position = UDim2.new(0, (origin.X + targetPt.X) * 0.5, 0, (origin.Y + targetPt.Y) * 0.5)
-				item.lineFrame.Rotation = angleDeg
-				item.lineFrame.Visible = true
-			else
-				item.lineFrame.Visible = false
+		if lootExitEspEnabled then
+			for _, wItem in pairs(worldVisuals) do
+				if wItem.part and wItem.part.Parent then
+					local dStr = ""
+					if myRoot then
+						dStr = string.format(" %dm", math.floor((myRoot.Position - wItem.part.Position).Magnitude))
+					end
+					wItem.txt.Text = (wItem.kind == "COIN" and "[COIN]" or "[EXIT]") .. dStr
+				end
 			end
+		end
+
+		local nearestKillerDist = math.huge
+		local nearestKillerName = ""
+		local aliveCount = 0
+
+		for plr, item in pairs(visuals) do
+			local char = item.char
+			local hum = item.hum
+			local alive = plr.Parent ~= nil and char.Parent ~= nil and hum.Health > 0
+			if alive then
+				aliveCount = aliveCount + 1
+			end
+
+			local isKiller = isPlayerKiller(plr)
+			local mainCol = isKiller and KILLER_COLOR or SURVIVOR_COLOR
+			local outCol = isKiller and KILLER_OUTLINE or SURVIVOR_OUTLINE
+
+			item.box.FillColor = mainCol
+			item.box.OutlineColor = outCol
+			item.txt.TextColor3 = isKiller and Color3.fromRGB(255, 115, 125) or Color3.fromRGB(115, 215, 255)
+
+			local showBoxTag = alive and boxNameMoveEnabled
+			item.box.Enabled = showBoxTag
+			item.tag.Enabled = showBoxTag
+
+			local root = char:FindFirstChild("HumanoidRootPart")
+			local distStuds = nil
+			if myRoot and root then
+				distStuds = (myRoot.Position - root.Position).Magnitude
+			end
+
+			if alive and isKiller and distStuds and distStuds < nearestKillerDist then
+				nearestKillerDist = distStuds
+				nearestKillerName = plr.DisplayName
+			end
+
+			if showBoxTag then
+				local distStr = distStuds and string.format(" %dm", math.floor(distStuds)) or ""
+				local roleTag = isKiller and "[KILLER]" or "[SURV]"
+				item.txt.Text = string.format("%s %s • %s%s", roleTag, plr.DisplayName, getMoveLabel(hum), distStr)
+			end
+		end
+
+		if nearestKillerDist <= ALERT_DISTANCE_STUDS then
+			alertBanner.Visible = true
+			alertBanner.Text = string.format("⚠ KILLER NEAR: %s (%dm)", nearestKillerName, math.floor(nearestKillerDist))
+			winStroke.Color = Color3.fromRGB(255, 42, 62)
+			winStroke.Thickness = 2.2
 		else
-			item.lineFrame.Visible = false
+			alertBanner.Visible = false
+			local th = THEMES[currentThemeIndex] or THEMES[1]
+			winStroke.Color = th.accent
+			winStroke.Thickness = 1.4
 		end
-	end
 
-	if nearestKillerDist <= ALERT_DISTANCE_STUDS then
-		alertBanner.Visible = true
-		alertBanner.Text = string.format("⚠ KILLER NEAR: %s (%dm)", nearestKillerName, math.floor(nearestKillerDist))
-	else
-		alertBanner.Visible = false
-	end
+		legendLabel.Text = string.format("Alive: %d | Gold=Coin Green=Exit", aliveCount)
+	end)
 end)

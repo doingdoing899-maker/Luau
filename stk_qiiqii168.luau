@@ -7,12 +7,13 @@ local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 local camera = workspace.CurrentCamera
 
-local existingGui = playerGui:FindFirstChild("QIIQII168_Hub")
+local existingGui = playerGui:FindFirstChild("KON_KHMER_Hub")
 if existingGui then
 	existingGui:Destroy()
 end
 
 -- ================= CONFIG & BRANDING =================
+local HUB_NAME = "KON KHMER"
 local SCRIPT_AUTHOR = "by QIIQII168"
 local TELEGRAM_HANDLE = "@qiiqii168"
 local TELEGRAM_URL = "https://t.me/qiiqii168"
@@ -20,11 +21,42 @@ local TELEGRAM_URL = "https://t.me/qiiqii168"
 -- រូបលើប៊ូតុងមូល QII (ឧទាហរណ៍: "rbxassetid://1234567890")
 local OPEN_BUTTON_IMAGE_ID = ""
 
--- រូបផ្ទៃខាងក្រោយក្នុងផ្ទាំងមេ MainWindow (ឧទាហរណ៍: "rbxassetid://1234567890")
+-- រូប Logo Anime ក្នុងផ្ទាំងមេ (ឧទាហរណ៍: "rbxassetid://1234567890")
+local LOGO_IMAGE_ID = ""
+
+-- រូបផ្ទៃខាងក្រោយ Anime ក្នុងផ្ទាំងមេ MainWindow (ឧទាហរណ៍: "rbxassetid://1234567890")
 local PANEL_BG_IMAGE_ID = ""
 local PANEL_BG_TRANSPARENCY = 0.45
 
-local SETTINGS_FILE = "QIIQII168_stk_settings.json"
+local SETTINGS_FILE = "QIIQII168_kon_khmer_settings.json"
+local ALERT_DISTANCE_STUDS = 35
+
+local THEMES = {
+	{
+		name = "Red-Black",
+		accent = Color3.fromRGB(235, 52, 72),
+		tabActive = Color3.fromRGB(178, 34, 52),
+		brandText = Color3.fromRGB(255, 110, 126),
+		btnPrimary = Color3.fromRGB(178, 34, 52),
+	},
+	{
+		name = "Blue-Gold",
+		accent = Color3.fromRGB(245, 192, 58),
+		tabActive = Color3.fromRGB(36, 98, 210),
+		brandText = Color3.fromRGB(255, 215, 95),
+		btnPrimary = Color3.fromRGB(196, 142, 24),
+	},
+	{
+		name = "Cyber Blue",
+		accent = Color3.fromRGB(80, 165, 255),
+		tabActive = Color3.fromRGB(48, 95, 215),
+		brandText = Color3.fromRGB(130, 210, 255),
+		btnPrimary = Color3.fromRGB(36, 98, 210),
+	},
+}
+
+local currentThemeIndex = 1
+local compactScale = false
 
 local BASE_SPEED = 16
 local BASE_JUMP_POWER = 50
@@ -39,6 +71,7 @@ local jumpLockEnabled = false
 local boxNameMoveEnabled = false
 local tracerLineEnabled = false
 local panelOpen = true
+local currentTabName = "Home"
 
 local pinnedKillerUserId: number? = nil
 local visuals = {}
@@ -50,8 +83,17 @@ local function applySettingsTable(data: any)
 	if typeof(data.openButtonImageId) == "string" and data.openButtonImageId ~= "" then
 		OPEN_BUTTON_IMAGE_ID = data.openButtonImageId
 	end
+	if typeof(data.logoImageId) == "string" and data.logoImageId ~= "" then
+		LOGO_IMAGE_ID = data.logoImageId
+	end
 	if typeof(data.panelBgImageId) == "string" and data.panelBgImageId ~= "" then
 		PANEL_BG_IMAGE_ID = data.panelBgImageId
+	end
+	if typeof(data.themeIndex) == "number" and data.themeIndex >= 1 and data.themeIndex <= #THEMES then
+		currentThemeIndex = math.floor(data.themeIndex)
+	end
+	if typeof(data.compactScale) == "boolean" then
+		compactScale = data.compactScale
 	end
 	if typeof(data.speedMultiplier) == "number" then
 		speedMultiplier = data.speedMultiplier
@@ -79,11 +121,14 @@ local function saveSettings(): boolean
 		boxNameMoveEnabled = boxNameMoveEnabled,
 		tracerLineEnabled = tracerLineEnabled,
 		panelOpen = panelOpen,
+		themeIndex = currentThemeIndex,
+		compactScale = compactScale,
 		openButtonImageId = OPEN_BUTTON_IMAGE_ID,
+		logoImageId = LOGO_IMAGE_ID,
 		panelBgImageId = PANEL_BG_IMAGE_ID,
 	}
 
-	localPlayer:SetAttribute("QII_SavedSettings", HttpService:JSONEncode(payload))
+	localPlayer:SetAttribute("KON_KHMER_SavedSettings", HttpService:JSONEncode(payload))
 
 	if typeof(writefile) == "function" then
 		local ok = pcall(function()
@@ -114,7 +159,7 @@ local function loadSettings()
 		end
 	end
 
-	local attrJson = localPlayer:GetAttribute("QII_SavedSettings")
+	local attrJson = localPlayer:GetAttribute("KON_KHMER_SavedSettings")
 	if typeof(attrJson) == "string" then
 		local decOk, decoded = pcall(function()
 			return HttpService:JSONDecode(attrJson)
@@ -212,7 +257,7 @@ end
 
 -- ================= SCREEN GUI & PHOTO FLOATING BUTTON =================
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "QIIQII168_Hub"
+screenGui.Name = "KON_KHMER_Hub"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
@@ -233,24 +278,40 @@ photoOpenBtn.Parent = screenGui
 Instance.new("UICorner", photoOpenBtn).CornerRadius = UDim.new(1, 0)
 
 local photoStroke = Instance.new("UIStroke")
-photoStroke.Color = Color3.fromRGB(85, 165, 255)
-photoStroke.Thickness = 1.8
+photoStroke.Color = Color3.fromRGB(235, 52, 72)
+photoStroke.Thickness = 2
 photoStroke.Parent = photoOpenBtn
 
 local fallbackText = Instance.new("TextLabel")
 fallbackText.Size = UDim2.new(1, 0, 1, 0)
 fallbackText.BackgroundTransparency = 1
 fallbackText.Text = "QII"
-fallbackText.TextColor3 = Color3.fromRGB(125, 210, 255)
+fallbackText.TextColor3 = Color3.fromRGB(255, 110, 126)
 fallbackText.TextSize = 12
 fallbackText.Font = Enum.Font.GothamBold
 fallbackText.Visible = (OPEN_BUTTON_IMAGE_ID == "")
 fallbackText.Parent = photoOpenBtn
 
+-- ================= KILLER PROXIMITY ALERT BADGE =================
+local alertBanner = Instance.new("TextLabel")
+alertBanner.Name = "KillerAlertBanner"
+alertBanner.Size = UDim2.new(0, 210, 0, 24)
+alertBanner.Position = UDim2.new(0.5, -105, 0.09, 0)
+alertBanner.BackgroundColor3 = Color3.fromRGB(185, 24, 42)
+alertBanner.BackgroundTransparency = 0.12
+alertBanner.TextColor3 = Color3.fromRGB(255, 255, 255)
+alertBanner.Text = ""
+alertBanner.TextSize = 11
+alertBanner.Font = Enum.Font.GothamBold
+alertBanner.Visible = false
+alertBanner.ZIndex = 12
+alertBanner.Parent = screenGui
+Instance.new("UICorner", alertBanner).CornerRadius = UDim.new(0, 8)
+
 -- ================= MAIN WINDOW + BACKGROUND PHOTO =================
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainWindow"
-mainFrame.Size = UDim2.new(0, 344, 0, 242)
+mainFrame.Size = UDim2.new(0, 354, 0, 266)
 mainFrame.Position = UDim2.new(0.04, 0, 0.18, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(12, 15, 22)
 mainFrame.BorderSizePixel = 0
@@ -260,6 +321,10 @@ mainFrame.Draggable = true
 mainFrame.Visible = panelOpen
 mainFrame.Parent = screenGui
 Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = compactScale and 0.85 or 1.0
+uiScale.Parent = mainFrame
 
 local panelBgImage = Instance.new("ImageLabel")
 panelBgImage.Name = "PanelBackgroundPhoto"
@@ -276,8 +341,8 @@ panelBgImage.Parent = mainFrame
 Instance.new("UICorner", panelBgImage).CornerRadius = UDim.new(0, 10)
 
 local winStroke = Instance.new("UIStroke")
-winStroke.Color = Color3.fromRGB(48, 60, 86)
-winStroke.Thickness = 1.2
+winStroke.Color = Color3.fromRGB(235, 52, 72)
+winStroke.Thickness = 1.4
 winStroke.Parent = mainFrame
 
 local hasBgPhoto = (PANEL_BG_IMAGE_ID ~= "")
@@ -298,23 +363,35 @@ Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
 local accentDot = Instance.new("Frame")
 accentDot.Size = UDim2.new(0, 7, 0, 7)
 accentDot.Position = UDim2.new(0, 10, 0.5, -3.5)
-accentDot.BackgroundColor3 = Color3.fromRGB(80, 165, 255)
+accentDot.BackgroundColor3 = Color3.fromRGB(235, 52, 72)
 accentDot.BorderSizePixel = 0
 accentDot.ZIndex = 3
 accentDot.Parent = header
 Instance.new("UICorner", accentDot).CornerRadius = UDim.new(1, 0)
 
 local headerTitle = Instance.new("TextLabel")
-headerTitle.Size = UDim2.new(1, -72, 1, 0)
+headerTitle.Size = UDim2.new(1, -110, 1, 0)
 headerTitle.Position = UDim2.new(0, 22, 0, 0)
 headerTitle.BackgroundTransparency = 1
-headerTitle.Text = "STK HUB  " .. SCRIPT_AUTHOR
+headerTitle.Text = HUB_NAME .. "  " .. SCRIPT_AUTHOR
 headerTitle.TextColor3 = Color3.fromRGB(238, 243, 255)
 headerTitle.TextSize = 11
 headerTitle.Font = Enum.Font.GothamBold
 headerTitle.TextXAlignment = Enum.TextXAlignment.Left
 headerTitle.ZIndex = 3
 headerTitle.Parent = header
+
+local sizeBtn = Instance.new("TextButton")
+sizeBtn.Size = UDim2.new(0, 34, 0, 20)
+sizeBtn.Position = UDim2.new(1, -66, 0.5, -10)
+sizeBtn.BackgroundColor3 = Color3.fromRGB(34, 40, 56)
+sizeBtn.TextColor3 = Color3.fromRGB(220, 226, 242)
+sizeBtn.Text = compactScale and "85%" or "100%"
+sizeBtn.TextSize = 10
+sizeBtn.Font = Enum.Font.GothamBold
+sizeBtn.ZIndex = 3
+sizeBtn.Parent = header
+Instance.new("UICorner", sizeBtn).CornerRadius = UDim.new(0, 5)
 
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 22, 0, 20)
@@ -367,7 +444,7 @@ rightArea.BackgroundTransparency = 1
 rightArea.ZIndex = 2
 rightArea.Parent = bodyFrame
 
--- ================= TAB 1: HOME =================
+-- ================= TAB 1: HOME (WITH ANIME LOGO) =================
 local homeCard = Instance.new("Frame")
 homeCard.Size = UDim2.new(1, -14, 1, -14)
 homeCard.Position = UDim2.new(0, 7, 0, 7)
@@ -381,52 +458,51 @@ local hStroke = Instance.new("UIStroke", homeCard)
 hStroke.Color = Color3.fromRGB(46, 58, 84)
 hStroke.Thickness = 1
 
-local hTitle = Instance.new("TextLabel")
-hTitle.Size = UDim2.new(1, -14, 0, 22)
-hTitle.Position = UDim2.new(0, 8, 0, 4)
-hTitle.BackgroundTransparency = 1
-hTitle.Text = "HOME • INFO & TELEGRAM"
-hTitle.TextColor3 = Color3.fromRGB(150, 170, 210)
-hTitle.TextSize = 10
-hTitle.Font = Enum.Font.GothamBold
-hTitle.TextXAlignment = Enum.TextXAlignment.Left
-hTitle.Parent = homeCard
+local logoBanner = Instance.new("Frame")
+logoBanner.Size = UDim2.new(1, -16, 0, 44)
+logoBanner.Position = UDim2.new(0, 8, 0, 8)
+logoBanner.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
+logoBanner.BackgroundTransparency = hasBgPhoto and 0.35 or 0
+logoBanner.BorderSizePixel = 0
+logoBanner.Parent = homeCard
+Instance.new("UICorner", logoBanner).CornerRadius = UDim.new(0, 6)
 
-local hDiv = Instance.new("Frame")
-hDiv.Size = UDim2.new(1, 0, 0, 1)
-hDiv.Position = UDim2.new(0, 0, 0, 27)
-hDiv.BackgroundColor3 = Color3.fromRGB(42, 53, 76)
-hDiv.BorderSizePixel = 0
-hDiv.Parent = homeCard
+local logoImg = Instance.new("ImageLabel")
+logoImg.Size = UDim2.new(0, 34, 0, 34)
+logoImg.Position = UDim2.new(0, 6, 0.5, -17)
+logoImg.BackgroundTransparency = 1
+logoImg.Image = LOGO_IMAGE_ID
+logoImg.ScaleType = Enum.ScaleType.Crop
+logoImg.Visible = (LOGO_IMAGE_ID ~= "")
+logoImg.Parent = logoBanner
+Instance.new("UICorner", logoImg).CornerRadius = UDim.new(1, 0)
 
-local authorBox = Instance.new("TextLabel")
-authorBox.Size = UDim2.new(1, -16, 0, 32)
-authorBox.Position = UDim2.new(0, 8, 0, 35)
-authorBox.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
-authorBox.BackgroundTransparency = hasBgPhoto and 0.35 or 0
-authorBox.TextColor3 = Color3.fromRGB(235, 242, 255)
-authorBox.Text = "Script " .. SCRIPT_AUTHOR
-authorBox.TextSize = 12
-authorBox.Font = Enum.Font.GothamBold
-authorBox.Parent = homeCard
-Instance.new("UICorner", authorBox).CornerRadius = UDim.new(0, 6)
+local logoBrandLabel = Instance.new("TextLabel")
+logoBrandLabel.Size = UDim2.new(1, -50, 0, 20)
+logoBrandLabel.Position = UDim2.new(0, (LOGO_IMAGE_ID ~= "" and 46 or 10), 0, 4)
+logoBrandLabel.BackgroundTransparency = 1
+logoBrandLabel.Text = HUB_NAME
+logoBrandLabel.TextColor3 = Color3.fromRGB(255, 110, 126)
+logoBrandLabel.TextSize = 13
+logoBrandLabel.Font = Enum.Font.GothamBold
+logoBrandLabel.TextXAlignment = Enum.TextXAlignment.Left
+logoBrandLabel.Parent = logoBanner
 
-local tgInfoBox = Instance.new("TextLabel")
-tgInfoBox.Size = UDim2.new(1, -16, 0, 32)
-tgInfoBox.Position = UDim2.new(0, 8, 0, 74)
-tgInfoBox.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
-tgInfoBox.BackgroundTransparency = hasBgPhoto and 0.35 or 0
-tgInfoBox.TextColor3 = Color3.fromRGB(95, 195, 255)
-tgInfoBox.Text = "Telegram: " .. TELEGRAM_HANDLE
-tgInfoBox.TextSize = 12
-tgInfoBox.Font = Enum.Font.GothamBold
-tgInfoBox.Parent = homeCard
-Instance.new("UICorner", tgInfoBox).CornerRadius = UDim.new(0, 6)
+local authorSubLabel = Instance.new("TextLabel")
+authorSubLabel.Size = UDim2.new(1, -50, 0, 16)
+authorSubLabel.Position = UDim2.new(0, (LOGO_IMAGE_ID ~= "" and 46 or 10), 0, 23)
+authorSubLabel.BackgroundTransparency = 1
+authorSubLabel.Text = SCRIPT_AUTHOR .. " • " .. TELEGRAM_HANDLE
+authorSubLabel.TextColor3 = Color3.fromRGB(185, 200, 225)
+authorSubLabel.TextSize = 10
+authorSubLabel.Font = Enum.Font.Gotham
+authorSubLabel.TextXAlignment = Enum.TextXAlignment.Left
+authorSubLabel.Parent = logoBanner
 
 local copyTgBtn = Instance.new("TextButton")
-copyTgBtn.Size = UDim2.new(1, -16, 0, 30)
-copyTgBtn.Position = UDim2.new(0, 8, 0, 113)
-copyTgBtn.BackgroundColor3 = Color3.fromRGB(36, 98, 210)
+copyTgBtn.Size = UDim2.new(1, -16, 0, 32)
+copyTgBtn.Position = UDim2.new(0, 8, 0, 60)
+copyTgBtn.BackgroundColor3 = Color3.fromRGB(178, 34, 52)
 copyTgBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 copyTgBtn.Text = "Copy Link: " .. TELEGRAM_HANDLE
 copyTgBtn.TextSize = 11
@@ -443,7 +519,19 @@ copyTgBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- ================= TAB 2: GENERAL (SPEED + JUMP x1.5 & x2 + SAVE) =================
+local hubStatusNote = Instance.new("TextLabel")
+hubStatusNote.Size = UDim2.new(1, -16, 0, 62)
+hubStatusNote.Position = UDim2.new(0, 8, 0, 100)
+hubStatusNote.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
+hubStatusNote.BackgroundTransparency = hasBgPhoto and 0.35 or 0
+hubStatusNote.TextColor3 = Color3.fromRGB(185, 202, 228)
+hubStatusNote.Text = HUB_NAME .. " Ready\nKiller Alert • Speed/Jump • Auto Save"
+hubStatusNote.TextSize = 10
+hubStatusNote.Font = Enum.Font.GothamBold
+hubStatusNote.Parent = homeCard
+Instance.new("UICorner", hubStatusNote).CornerRadius = UDim.new(0, 6)
+
+-- ================= TAB 2: GENERAL (SPEED + JUMP + THEME + SAVE/RESET) =================
 local generalCard = Instance.new("Frame")
 generalCard.Size = UDim2.new(1, -14, 1, -14)
 generalCard.Position = UDim2.new(0, 7, 0, 7)
@@ -458,10 +546,10 @@ gStroke.Color = Color3.fromRGB(46, 58, 84)
 gStroke.Thickness = 1
 
 local gTitle = Instance.new("TextLabel")
-gTitle.Size = UDim2.new(1, -14, 0, 22)
-gTitle.Position = UDim2.new(0, 8, 0, 4)
+gTitle.Size = UDim2.new(1, -14, 0, 20)
+gTitle.Position = UDim2.new(0, 8, 0, 3)
 gTitle.BackgroundTransparency = 1
-gTitle.Text = "GENERAL • SPEED & JUMP"
+gTitle.Text = HUB_NAME .. " • SPEED / JUMP / THEME"
 gTitle.TextColor3 = Color3.fromRGB(150, 170, 210)
 gTitle.TextSize = 10
 gTitle.Font = Enum.Font.GothamBold
@@ -470,18 +558,18 @@ gTitle.Parent = generalCard
 
 local gDiv = Instance.new("Frame")
 gDiv.Size = UDim2.new(1, 0, 0, 1)
-gDiv.Position = UDim2.new(0, 0, 0, 27)
+gDiv.Position = UDim2.new(0, 0, 0, 24)
 gDiv.BackgroundColor3 = Color3.fromRGB(42, 53, 76)
 gDiv.BorderSizePixel = 0
 gDiv.Parent = generalCard
 
 local popStatus = Instance.new("TextLabel")
-popStatus.Size = UDim2.new(1, -16, 0, 24)
-popStatus.Position = UDim2.new(0, 8, 0, 33)
+popStatus.Size = UDim2.new(1, -16, 0, 22)
+popStatus.Position = UDim2.new(0, 8, 0, 29)
 popStatus.BackgroundColor3 = Color3.fromRGB(25, 31, 45)
 popStatus.TextColor3 = Color3.fromRGB(175, 190, 220)
 popStatus.Text = "SPD: 1x (16)  |  JMP: 1x"
-popStatus.TextSize = 11
+popStatus.TextSize = 10
 popStatus.Font = Enum.Font.GothamBold
 popStatus.Parent = generalCard
 Instance.new("UICorner", popStatus).CornerRadius = UDim.new(0, 6)
@@ -495,15 +583,15 @@ local function bumpBadge(activeAny: boolean)
 	)
 	popStatus.BackgroundColor3 = activeAny and Color3.fromRGB(26, 98, 56) or Color3.fromRGB(25, 31, 45)
 	popStatus.TextColor3 = activeAny and Color3.fromRGB(220, 255, 232) or Color3.fromRGB(175, 190, 220)
-	popStatus.Size = UDim2.new(1, -24, 0, 20)
+	popStatus.Size = UDim2.new(1, -24, 0, 18)
 	TweenService:Create(popStatus, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(1, -16, 0, 24)
+		Size = UDim2.new(1, -16, 0, 22)
 	}):Play()
 end
 
 local spdLbl = Instance.new("TextLabel")
-spdLbl.Size = UDim2.new(0, 44, 0, 26)
-spdLbl.Position = UDim2.new(0, 8, 0, 63)
+spdLbl.Size = UDim2.new(0, 44, 0, 24)
+spdLbl.Position = UDim2.new(0, 8, 0, 55)
 spdLbl.BackgroundTransparency = 1
 spdLbl.Text = "Speed"
 spdLbl.TextColor3 = Color3.fromRGB(205, 215, 235)
@@ -513,8 +601,8 @@ spdLbl.TextXAlignment = Enum.TextXAlignment.Left
 spdLbl.Parent = generalCard
 
 local s1Btn = Instance.new("TextButton")
-s1Btn.Size = UDim2.new(0, 46, 0, 26)
-s1Btn.Position = UDim2.new(0, 54, 0, 63)
+s1Btn.Size = UDim2.new(0, 46, 0, 24)
+s1Btn.Position = UDim2.new(0, 54, 0, 55)
 s1Btn.BackgroundColor3 = Color3.fromRGB(135, 42, 50)
 s1Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 s1Btn.Text = "1x"
@@ -524,8 +612,8 @@ s1Btn.Parent = generalCard
 Instance.new("UICorner", s1Btn).CornerRadius = UDim.new(0, 6)
 
 local s15Btn = Instance.new("TextButton")
-s15Btn.Size = UDim2.new(0, 52, 0, 26)
-s15Btn.Position = UDim2.new(0, 106, 0, 63)
+s15Btn.Size = UDim2.new(0, 52, 0, 24)
+s15Btn.Position = UDim2.new(0, 106, 0, 55)
 s15Btn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 s15Btn.TextColor3 = Color3.fromRGB(235, 240, 252)
 s15Btn.Text = "x1.5"
@@ -535,8 +623,8 @@ s15Btn.Parent = generalCard
 Instance.new("UICorner", s15Btn).CornerRadius = UDim.new(0, 6)
 
 local s2Btn = Instance.new("TextButton")
-s2Btn.Size = UDim2.new(0, 48, 0, 26)
-s2Btn.Position = UDim2.new(0, 164, 0, 63)
+s2Btn.Size = UDim2.new(0, 48, 0, 24)
+s2Btn.Position = UDim2.new(0, 164, 0, 55)
 s2Btn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 s2Btn.TextColor3 = Color3.fromRGB(235, 240, 252)
 s2Btn.Text = "x2"
@@ -546,8 +634,8 @@ s2Btn.Parent = generalCard
 Instance.new("UICorner", s2Btn).CornerRadius = UDim.new(0, 6)
 
 local jmpLbl = Instance.new("TextLabel")
-jmpLbl.Size = UDim2.new(0, 44, 0, 26)
-jmpLbl.Position = UDim2.new(0, 8, 0, 96)
+jmpLbl.Size = UDim2.new(0, 44, 0, 24)
+jmpLbl.Position = UDim2.new(0, 8, 0, 84)
 jmpLbl.BackgroundTransparency = 1
 jmpLbl.Text = "Jump"
 jmpLbl.TextColor3 = Color3.fromRGB(205, 215, 235)
@@ -557,8 +645,8 @@ jmpLbl.TextXAlignment = Enum.TextXAlignment.Left
 jmpLbl.Parent = generalCard
 
 local j1Btn = Instance.new("TextButton")
-j1Btn.Size = UDim2.new(0, 46, 0, 26)
-j1Btn.Position = UDim2.new(0, 54, 0, 96)
+j1Btn.Size = UDim2.new(0, 46, 0, 24)
+j1Btn.Position = UDim2.new(0, 54, 0, 84)
 j1Btn.BackgroundColor3 = Color3.fromRGB(135, 42, 50)
 j1Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 j1Btn.Text = "1x"
@@ -568,19 +656,19 @@ j1Btn.Parent = generalCard
 Instance.new("UICorner", j1Btn).CornerRadius = UDim.new(0, 6)
 
 local j15Btn = Instance.new("TextButton")
-j15Btn.Size = UDim2.new(0, 52, 0, 26)
-j15Btn.Position = UDim2.new(0, 106, 0, 96)
+j15Btn.Size = UDim2.new(0, 52, 0, 24)
+j15Btn.Position = UDim2.new(0, 106, 0, 84)
 j15Btn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 j15Btn.TextColor3 = Color3.fromRGB(235, 240, 252)
 j15Btn.Text = "x1.5"
 j15Btn.TextSize = 11
-j15Btn.Font = Enum.Font.GothamBold
+j1Btn.Font = Enum.Font.GothamBold
 j15Btn.Parent = generalCard
 Instance.new("UICorner", j15Btn).CornerRadius = UDim.new(0, 6)
 
 local j2Btn = Instance.new("TextButton")
-j2Btn.Size = UDim2.new(0, 48, 0, 26)
-j2Btn.Position = UDim2.new(0, 164, 0, 96)
+j2Btn.Size = UDim2.new(0, 48, 0, 24)
+j2Btn.Position = UDim2.new(0, 164, 0, 84)
 j2Btn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
 j2Btn.TextColor3 = Color3.fromRGB(235, 240, 252)
 j2Btn.Text = "x2"
@@ -589,28 +677,38 @@ j2Btn.Font = Enum.Font.GothamBold
 j2Btn.Parent = generalCard
 Instance.new("UICorner", j2Btn).CornerRadius = UDim.new(0, 6)
 
+local themeBtn = Instance.new("TextButton")
+themeBtn.Size = UDim2.new(1, -16, 0, 24)
+themeBtn.Position = UDim2.new(0, 8, 0, 113)
+themeBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
+themeBtn.TextColor3 = Color3.fromRGB(255, 225, 130)
+themeBtn.Text = "Theme: Red-Black"
+themeBtn.TextSize = 10
+themeBtn.Font = Enum.Font.GothamBold
+themeBtn.Parent = generalCard
+Instance.new("UICorner", themeBtn).CornerRadius = UDim.new(0, 6)
+
 local saveSettingBtn = Instance.new("TextButton")
-saveSettingBtn.Size = UDim2.new(1, -16, 0, 26)
-saveSettingBtn.Position = UDim2.new(0, 8, 0, 130)
-saveSettingBtn.BackgroundColor3 = Color3.fromRGB(36, 98, 210)
+saveSettingBtn.Size = UDim2.new(0, 132, 0, 24)
+saveSettingBtn.Position = UDim2.new(0, 8, 0, 142)
+saveSettingBtn.BackgroundColor3 = Color3.fromRGB(178, 34, 52)
 saveSettingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 saveSettingBtn.Text = "Save Settings"
-saveSettingBtn.TextSize = 11
+saveSettingBtn.TextSize = 10
 saveSettingBtn.Font = Enum.Font.GothamBold
 saveSettingBtn.Parent = generalCard
 Instance.new("UICorner", saveSettingBtn).CornerRadius = UDim.new(0, 6)
 
-saveSettingBtn.MouseButton1Click:Connect(function()
-	saveSettings()
-	saveSettingBtn.Text = "Saved Settings ✓"
-	saveSettingBtn.BackgroundColor3 = Color3.fromRGB(34, 130, 68)
-	task.delay(1.2, function()
-		if saveSettingBtn then
-			saveSettingBtn.Text = "Save Settings"
-			saveSettingBtn.BackgroundColor3 = Color3.fromRGB(36, 98, 210)
-		end
-	end)
-end)
+local resetSettingBtn = Instance.new("TextButton")
+resetSettingBtn.Size = UDim2.new(0, 68, 0, 24)
+resetSettingBtn.Position = UDim2.new(1, -76, 0, 142)
+resetSettingBtn.BackgroundColor3 = Color3.fromRGB(27, 33, 47)
+resetSettingBtn.TextColor3 = Color3.fromRGB(220, 226, 242)
+resetSettingBtn.Text = "Reset"
+resetSettingBtn.TextSize = 10
+resetSettingBtn.Font = Enum.Font.GothamBold
+resetSettingBtn.Parent = generalCard
+Instance.new("UICorner", resetSettingBtn).CornerRadius = UDim.new(0, 6)
 
 local function applyJumpToHumanoid(hum: Humanoid)
 	local desiredPower = BASE_JUMP_POWER * jumpMultiplier
@@ -676,6 +774,19 @@ j1Btn.MouseButton1Click:Connect(function() setJump(1.0) end)
 j15Btn.MouseButton1Click:Connect(function() setJump(1.5) end)
 j2Btn.MouseButton1Click:Connect(function() setJump(2.0) end)
 
+saveSettingBtn.MouseButton1Click:Connect(function()
+	saveSettings()
+	saveSettingBtn.Text = "Saved ✓"
+	saveSettingBtn.BackgroundColor3 = Color3.fromRGB(34, 130, 68)
+	task.delay(1.2, function()
+		if saveSettingBtn then
+			local th = THEMES[currentThemeIndex] or THEMES[1]
+			saveSettingBtn.Text = "Save Settings"
+			saveSettingBtn.BackgroundColor3 = th.btnPrimary
+		end
+	end)
+end)
+
 -- ================= TAB 3: ITEMS (ESP + LINE + 1 KILLER PIN) =================
 local itemsCard = Instance.new("Frame")
 itemsCard.Size = UDim2.new(1, -14, 1, -14)
@@ -694,7 +805,7 @@ local iTitle = Instance.new("TextLabel")
 iTitle.Size = UDim2.new(1, -14, 0, 22)
 iTitle.Position = UDim2.new(0, 8, 0, 4)
 iTitle.BackgroundTransparency = 1
-iTitle.Text = "ITEMS • ESP / LINE / KILLER"
+iTitle.Text = HUB_NAME .. " • ESP & LINE"
 iTitle.TextColor3 = Color3.fromRGB(150, 170, 210)
 iTitle.TextSize = 10
 iTitle.Font = Enum.Font.GothamBold
@@ -753,12 +864,12 @@ clearMarksBtn.Parent = itemsCard
 Instance.new("UICorner", clearMarksBtn).CornerRadius = UDim.new(0, 6)
 
 local legendLabel = Instance.new("TextLabel")
-legendLabel.Size = UDim2.new(1, -16, 0, 22)
+legendLabel.Size = UDim2.new(1, -16, 0, 24)
 legendLabel.Position = UDim2.new(0, 8, 0, 136)
 legendLabel.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 legendLabel.BackgroundTransparency = hasBgPhoto and 0.35 or 0
 legendLabel.TextColor3 = Color3.fromRGB(215, 224, 242)
-legendLabel.Text = "Mode: Auto | Blue = Surv"
+legendLabel.Text = "Alert <= 35m | Blue = Surv"
 legendLabel.TextSize = 10
 legendLabel.Font = Enum.Font.GothamBold
 legendLabel.Parent = itemsCard
@@ -799,7 +910,7 @@ end)
 local tabHomeBtn = Instance.new("TextButton")
 tabHomeBtn.Size = UDim2.new(1, -10, 0, 30)
 tabHomeBtn.Position = UDim2.new(0, 5, 0, 8)
-tabHomeBtn.BackgroundColor3 = Color3.fromRGB(48, 95, 215)
+tabHomeBtn.BackgroundColor3 = Color3.fromRGB(178, 34, 52)
 tabHomeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 tabHomeBtn.Text = "Home"
 tabHomeBtn.TextSize = 11
@@ -829,26 +940,29 @@ tabItemsBtn.Font = Enum.Font.GothamBold
 tabItemsBtn.Parent = sidebar
 Instance.new("UICorner", tabItemsBtn).CornerRadius = UDim.new(0, 6)
 
-local function selectTab(tabName: string)
-	homeCard.Visible = (tabName == "Home")
-	generalCard.Visible = (tabName == "General")
-	itemsCard.Visible = (tabName == "Items")
+local function applyThemeVisuals()
+	local th = THEMES[currentThemeIndex] or THEMES[1]
+	photoStroke.Color = th.accent
+	winStroke.Color = th.accent
+	accentDot.BackgroundColor3 = th.accent
+	logoBrandLabel.TextColor3 = th.brandText
+	copyTgBtn.BackgroundColor3 = th.btnPrimary
+	saveSettingBtn.BackgroundColor3 = th.btnPrimary
+	themeBtn.Text = "Theme: " .. th.name
 
-	local activeCol = Color3.fromRGB(48, 95, 215)
+	if OPEN_BUTTON_IMAGE_ID == "" then
+		fallbackText.TextColor3 = th.brandText
+	end
+
 	local inactiveCol = Color3.fromRGB(23, 29, 41)
+	tabHomeBtn.BackgroundColor3 = (currentTabName == "Home") and th.tabActive or inactiveCol
+	tabGeneralBtn.BackgroundColor3 = (currentTabName == "General") and th.tabActive or inactiveCol
+	tabItemsBtn.BackgroundColor3 = (currentTabName == "Items") and th.tabActive or inactiveCol
 
-	tabHomeBtn.BackgroundColor3 = (tabName == "Home") and activeCol or inactiveCol
-	tabGeneralBtn.BackgroundColor3 = (tabName == "General") and activeCol or inactiveCol
-	tabItemsBtn.BackgroundColor3 = (tabName == "Items") and activeCol or inactiveCol
-
-	tabHomeBtn.TextColor3 = (tabName == "Home") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 195, 215)
-	tabGeneralBtn.TextColor3 = (tabName == "General") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 195, 215)
-	tabItemsBtn.TextColor3 = (tabName == "Items") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 195, 215)
+	tabHomeBtn.TextColor3 = (currentTabName == "Home") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 195, 215)
+	tabGeneralBtn.TextColor3 = (currentTabName == "General") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 195, 215)
+	tabItemsBtn.TextColor3 = (currentTabName == "Items") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 195, 215)
 end
-
-tabHomeBtn.MouseButton1Click:Connect(function() selectTab("Home") end)
-tabGeneralBtn.MouseButton1Click:Connect(function() selectTab("General") end)
-tabItemsBtn.MouseButton1Click:Connect(function() selectTab("Items") end)
 
 local function refreshVisualButtonsUI()
 	nameMoveBoxBtn.Text = boxNameMoveEnabled and "Name / Box / Move : ON" or "Name / Box / Move : OFF"
@@ -856,12 +970,72 @@ local function refreshVisualButtonsUI()
 
 	lineToggleBtn.Text = tracerLineEnabled and "ESP Line (Tracer) : ON" or "ESP Line (Tracer) : OFF"
 	lineToggleBtn.BackgroundColor3 = tracerLineEnabled and Color3.fromRGB(34, 130, 68) or Color3.fromRGB(27, 33, 47)
+
+	sizeBtn.Text = compactScale and "85%" or "100%"
+	uiScale.Scale = compactScale and 0.85 or 1.0
 end
+
+local function selectTab(tabName: string)
+	currentTabName = tabName
+	homeCard.Visible = (tabName == "Home")
+	generalCard.Visible = (tabName == "General")
+	itemsCard.Visible = (tabName == "Items")
+	applyThemeVisuals()
+end
+
+resetSettingBtn.MouseButton1Click:Connect(function()
+	currentThemeIndex = 1
+	compactScale = false
+	speedMultiplier = 1.0
+	speedLockEnabled = false
+	jumpMultiplier = 1.0
+	jumpLockEnabled = false
+	boxNameMoveEnabled = false
+	tracerLineEnabled = false
+	pinnedKillerUserId = nil
+
+	refreshSpeedButtons()
+	refreshJumpButtons()
+	bumpBadge(false)
+	refreshVisualButtonsUI()
+	applyThemeVisuals()
+	saveSettings()
+
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = BASE_SPEED
+		if hum.UseJumpPower then
+			hum.JumpPower = BASE_JUMP_POWER
+		else
+			hum.JumpHeight = BASE_JUMP_HEIGHT
+		end
+	end
+end)
+
+sizeBtn.MouseButton1Click:Connect(function()
+	compactScale = not compactScale
+	refreshVisualButtonsUI()
+	saveSettings()
+end)
+
+themeBtn.MouseButton1Click:Connect(function()
+	currentThemeIndex += 1
+	if currentThemeIndex > #THEMES then
+		currentThemeIndex = 1
+	end
+	applyThemeVisuals()
+	saveSettings()
+end)
+
+tabHomeBtn.MouseButton1Click:Connect(function() selectTab("Home") end)
+tabGeneralBtn.MouseButton1Click:Connect(function() selectTab("General") end)
+tabItemsBtn.MouseButton1Click:Connect(function() selectTab("Items") end)
 
 refreshSpeedButtons()
 refreshJumpButtons()
 bumpBadge(speedLockEnabled or jumpLockEnabled)
 refreshVisualButtonsUI()
+applyThemeVisuals()
 
 if OPEN_BUTTON_IMAGE_ID ~= "" then
 	photoOpenBtn.Image = OPEN_BUTTON_IMAGE_ID
@@ -1010,6 +1184,9 @@ RunService.RenderStepped:Connect(function()
 	local origin = Vector2.new(vp.X * 0.5, vp.Y * 0.85)
 	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart") :: BasePart?
 
+	local nearestKillerDist = math.huge
+	local nearestKillerName = ""
+
 	for plr, item in pairs(visuals) do
 		local char = item.char :: Model
 		local hum = item.hum :: Humanoid
@@ -1029,11 +1206,18 @@ RunService.RenderStepped:Connect(function()
 		item.tag.Enabled = showBoxTag
 
 		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local distStuds: number? = nil
+		if myRoot and root then
+			distStuds = (myRoot.Position - root.Position).Magnitude
+		end
+
+		if alive and isKiller and distStuds and distStuds < nearestKillerDist then
+			nearestKillerDist = distStuds
+			nearestKillerName = plr.DisplayName
+		end
+
 		if showBoxTag then
-			local distStr = ""
-			if myRoot and root then
-				distStr = string.format(" %dm", math.floor((myRoot.Position - root.Position).Magnitude))
-			end
+			local distStr = distStuds and string.format(" %dm", math.floor(distStuds)) or ""
 			local roleTag = isKiller and "[KILLER]" or "[SURV]"
 			item.txt.Text = string.format("%s %s • %s%s", roleTag, plr.DisplayName, getMoveLabel(hum), distStr)
 		end
@@ -1056,5 +1240,12 @@ RunService.RenderStepped:Connect(function()
 		else
 			item.lineFrame.Visible = false
 		end
+	end
+
+	if nearestKillerDist <= ALERT_DISTANCE_STUDS then
+		alertBanner.Visible = true
+		alertBanner.Text = string.format("⚠ KILLER NEAR: %s (%dm)", nearestKillerName, math.floor(nearestKillerDist))
+	else
+		alertBanner.Visible = false
 	end
 end)

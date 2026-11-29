@@ -18,7 +18,7 @@ local SCRIPT_AUTHOR = "by QIIQII168"
 local TELEGRAM_HANDLE = "@qiiqii168"
 local TELEGRAM_URL = "https://t.me/qiiqii168"
 
--- រូបលើប៊ូតុងមូល QII (ឧទាហរណ៍: "rbxassetid://1234567890")
+-- រូបលើប៊ូតុងមូល QII (ឧទាហរណ៍: "rbxassetid://1236280328")
 local OPEN_BUTTON_IMAGE_ID = ""
 
 -- រូប Logo Anime ក្នុងផ្ទាំងមេ (ឧទាហរណ៍: "rbxassetid://1234567890")

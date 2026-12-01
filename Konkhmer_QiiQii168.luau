@@ -7,15 +7,25 @@ local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
 local SoundService = game:GetService("SoundService")
 
-local localPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
-local playerGui = localPlayer:WaitForChild("PlayerGui")
+local localPlayer = Players.LocalPlayer
+while not localPlayer do
+	localPlayer = Players.LocalPlayer
+	task.wait(0.05)
+end
+
+local rootParent = nil
+pcall(function() if gethui then rootParent = gethui() end end)
+if not rootParent then pcall(function() rootParent = game:GetService("CoreGui") end) end
+if not rootParent then rootParent = localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 15) end
+if not rootParent then return end
 
 pcall(function()
-	local old = playerGui:FindFirstChild("KON_KHMER_Hub")
-	if old then old:Destroy() end
+	for _, n in ipairs({ "KK_V20_P1", "KK_V20_EXP", "KON_KHMER_Hub" }) do
+		local old = rootParent:FindFirstChild(n)
+		if old then old:Destroy() end
+	end
 end)
 
--- ================= CONFIG =================
 local HUB_NAME = "KON KHMER"
 local VERSION_TAG = "v20"
 local SCRIPT_AUTHOR = "QIIQII168"
@@ -26,10 +36,8 @@ local SETTINGS_FILE = "QIIQII168_kon_khmer_v20.json"
 local BASE_SPEED = 16
 local BASE_JUMP_POWER = 50
 local BASE_JUMP_HEIGHT = 7.2
-
 local SAFE_KILLER_DIST = 28
 local MAX_REVIVE_DIST = 450
-local AUTO_REV_DELAY = 1.2
 
 local BASE_NAME_W = 140
 local BASE_NAME_H = 16
@@ -91,8 +99,6 @@ local SCALE_OPTS = {
 	{ label = "115%", scale = 1.15 },
 }
 
-local ALPHA_OPTS = { 0.25, 0.45, 0.65 }
-
 local state = {
 	themeIdx = 1,
 	speedIdx = 1,
@@ -101,7 +107,6 @@ local state = {
 	filterIdx = 1,
 	kindIdx = 1,
 	scaleIdx = 1,
-	alphaIdx = 2,
 	nameColorIdx = 1,
 	killerColorIdx = 1,
 	nameScale = 1.0,
@@ -127,11 +132,208 @@ local state = {
 	autoSave = true,
 	panelOpen = true,
 	tab = "Home",
-	navSearch = "",
-	plrSearch = "",
-	remSearch = "",
 }
 
+local function copyText(txt)
+	pcall(function()
+		if setclipboard then
+			setclipboard(tostring(txt))
+		elseif toclipboard then
+			toclipboard(tostring(txt))
+		end
+	end)
+end
+
+local function saveConfig(force)
+	if not state.autoSave and not force then return end
+	pcall(function()
+		local safeTbl = {}
+		for k, v in pairs(state) do
+			if type(v) == "string" or type(v) == "number" or type(v) == "boolean" then
+				safeTbl[k] = v
+			end
+		end
+		local encoded = HttpService:JSONEncode(safeTbl)
+		pcall(function() localPlayer:SetAttribute("KK_V20_CFG", encoded) end)
+		if writefile then
+			pcall(function() writefile(SETTINGS_FILE, encoded) end)
+		end
+	end)
+end
+
+local function loadConfig()
+	pcall(function()
+		local raw = nil
+		if isfile and readfile then
+			pcall(function()
+				if isfile(SETTINGS_FILE) then raw = readfile(SETTINGS_FILE) end
+			end)
+		end
+		if type(raw) ~= "string" then
+			pcall(function() raw = localPlayer:GetAttribute("KK_V20_CFG") end)
+		end
+		if type(raw) == "string" then
+			local ok, dec = pcall(function() return HttpService:JSONDecode(raw) end)
+			if ok and type(dec) == "table" then
+				for k, v in pairs(dec) do
+					if state[k] ~= nil and type(v) == type(state[k]) then
+						state[k] = v
+					end
+				end
+			end
+		end
+	end)
+end
+
+loadConfig()
+state.autoRevive = false
+state.freeCam = false
+state.nameScale = math.clamp(tonumber(state.nameScale) or 1.0, MIN_NAME_SCALE, MAX_NAME_SCALE)
+state.nameColorIdx = math.clamp(math.floor(tonumber(state.nameColorIdx) or 1), 1, #NAME_COLOR_SWATCHES)
+state.killerColorIdx = math.clamp(math.floor(tonumber(state.killerColorIdx) or 1), 1, #KILLER_COLOR_SWATCHES)
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KON_KHMER_Hub"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 999999
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = rootParent
+
+-- 1. Intro Loading % (~4.2s)
+local intro = Instance.new("Frame")
+intro.Size = UDim2.new(0, 210, 0, 74)
+intro.Position = UDim2.new(0.5, -105, 0.5, -37)
+intro.BackgroundColor3 = Color3.fromRGB(16, 19, 28)
+intro.BorderSizePixel = 0
+intro.ZIndex = 50
+intro.Parent = screenGui
+Instance.new("UICorner", intro).CornerRadius = UDim.new(0, 10)
+local iStroke = Instance.new("UIStroke", intro)
+iStroke.Color = Color3.fromRGB(95, 165, 245)
+iStroke.Thickness = 1.5
+
+local iTitle = Instance.new("TextLabel")
+iTitle.Size = UDim2.new(1, -16, 0, 16)
+iTitle.Position = UDim2.new(0, 8, 0, 8)
+iTitle.BackgroundTransparency = 1
+iTitle.Text = HUB_NAME .. " " .. VERSION_TAG
+iTitle.TextColor3 = Color3.fromRGB(240, 246, 255)
+iTitle.TextSize = 11
+iTitle.Font = Enum.Font.GothamBold
+iTitle.TextXAlignment = Enum.TextXAlignment.Left
+iTitle.ZIndex = 51
+iTitle.Parent = intro
+
+local iPct = Instance.new("TextLabel")
+iPct.Size = UDim2.new(0, 46, 0, 16)
+iPct.Position = UDim2.new(1, -54, 0, 8)
+iPct.BackgroundTransparency = 1
+iPct.Text = "0%"
+iPct.TextColor3 = Color3.fromRGB(140, 210, 255)
+iPct.TextSize = 10
+iPct.Font = Enum.Font.GothamBold
+iPct.TextXAlignment = Enum.TextXAlignment.Right
+iPct.ZIndex = 51
+iPct.Parent = intro
+
+local iBg = Instance.new("Frame")
+iBg.Size = UDim2.new(1, -16, 0, 6)
+iBg.Position = UDim2.new(0, 8, 0, 34)
+iBg.BackgroundColor3 = Color3.fromRGB(30, 36, 52)
+iBg.BorderSizePixel = 0
+iBg.ZIndex = 51
+iBg.Parent = intro
+Instance.new("UICorner", iBg).CornerRadius = UDim.new(1, 0)
+
+local iFill = Instance.new("Frame")
+iFill.Size = UDim2.new(0, 0, 1, 0)
+iFill.BackgroundColor3 = Color3.fromRGB(85, 185, 135)
+iFill.BorderSizePixel = 0
+iFill.ZIndex = 52
+iFill.Parent = iBg
+Instance.new("UICorner", iFill).CornerRadius = UDim.new(1, 0)
+
+local iSub = Instance.new("TextLabel")
+iSub.Size = UDim2.new(1, -16, 0, 14)
+iSub.Position = UDim2.new(0, 8, 0, 48)
+iSub.BackgroundTransparency = 1
+iSub.Text = SCRIPT_AUTHOR .. " • " .. TELEGRAM_HANDLE
+iSub.TextColor3 = Color3.fromRGB(145, 155, 178)
+iSub.TextSize = 8
+iSub.Font = Enum.Font.Gotham
+iSub.TextXAlignment = Enum.TextXAlignment.Left
+iSub.ZIndex = 51
+iSub.Parent = intro
+
+for p = 5, 100, 5 do
+	iPct.Text = tostring(p) .. "%"
+	iFill.Size = UDim2.new(p / 100, 0, 1, 0)
+	task.wait(0.17)
+end
+task.wait(0.8)
+pcall(function() intro:Destroy() end)
+
+-- 2. Right-Center Notification (Simple & Safe, no marquee scroll)
+local nBox = Instance.new("Frame")
+nBox.Size = UDim2.new(0, 176, 0, 24)
+nBox.Position = UDim2.new(1, -186, 0.5, -12)
+nBox.BackgroundColor3 = Color3.fromRGB(17, 20, 28)
+nBox.BackgroundTransparency = 0.16
+nBox.ClipsDescendants = true
+nBox.Visible = false
+nBox.ZIndex = 20
+nBox.Parent = screenGui
+Instance.new("UICorner", nBox).CornerRadius = UDim.new(0, 6)
+local nSt = Instance.new("UIStroke", nBox)
+nSt.Color = Color3.fromRGB(85, 185, 135)
+nSt.Thickness = 1.2
+
+local nLbl = Instance.new("TextLabel")
+nLbl.Size = UDim2.new(1, -10, 1, 0)
+nLbl.Position = UDim2.new(0, 5, 0, 0)
+nLbl.BackgroundTransparency = 1
+nLbl.TextColor3 = Color3.fromRGB(175, 240, 205)
+nLbl.TextSize = 9
+nLbl.Font = Enum.Font.GothamBold
+nLbl.TextTruncate = Enum.TextTruncate.AtEnd
+nLbl.ZIndex = 21
+nLbl.Parent = nBox
+
+local nSeq = 0
+local unloaded = false
+local function notify(msg, okState)
+	if unloaded then return end
+	pcall(function()
+		nSeq = nSeq + 1
+		local cur = nSeq
+		nLbl.Text = tostring(msg)
+		if okState == true then
+			nSt.Color = Color3.fromRGB(85, 185, 135)
+			nLbl.TextColor3 = Color3.fromRGB(175, 240, 205)
+		elseif okState == false then
+			nSt.Color = Color3.fromRGB(195, 95, 108)
+			nLbl.TextColor3 = Color3.fromRGB(240, 172, 180)
+		else
+			nSt.Color = Color3.fromRGB(95, 130, 195)
+			nLbl.TextColor3 = Color3.fromRGB(218, 226, 240)
+		end
+		nBox.Visible = true
+		task.delay(3.2, function()
+			pcall(function()
+				if not unloaded and nSeq == cur and nBox and nBox.Parent then
+					nBox.Visible = false
+				end
+			end)
+		end)
+	end)
+end
+
+local function notifyToggle(label, enabled)
+	notify(string.format("%s : %s", tostring(label), enabled and "ON" or "OFF"), enabled)
+end
+
+-- 3. Hub State & Overlays
 local savedCFrame = nil
 local freeCamCF = nil
 local pinnedUserId = nil
@@ -151,79 +353,17 @@ local lastAlertTime = 0
 local lastFollowTime = 0
 local lastAutoRevTime = 0
 local rescueBusy = false
-local notifSeq = 0
 local fps = 60
-local unloaded = false
 
-local origLight = {
-	b = Lighting.Brightness,
-	t = Lighting.ClockTime,
-	f = Lighting.FogEnd,
-	s = Lighting.GlobalShadows,
-}
+local origLight = { b = 2, t = 14, f = 100000, s = true }
+pcall(function()
+	origLight = { b = Lighting.Brightness, t = Lighting.ClockTime, f = Lighting.FogEnd, s = Lighting.GlobalShadows }
+end)
 
 local alertSound = Instance.new("Sound")
 alertSound.SoundId = "rbxassetid://9118823101"
 alertSound.Volume = 0.65
 pcall(function() alertSound.Parent = SoundService end)
-
-local function copyText(txt)
-	if type(setclipboard) == "function" then
-		pcall(function() setclipboard(tostring(txt)) end)
-		return true
-	elseif type(toclipboard) == "function" then
-		pcall(function() toclipboard(tostring(txt)) end)
-		return true
-	end
-	return false
-end
-
-local function saveConfig(force)
-	if not state.autoSave and not force then return end
-	local encoded = HttpService:JSONEncode(state)
-	pcall(function() localPlayer:SetAttribute("KK_V20_CFG", encoded) end)
-	if type(writefile) == "function" then
-		pcall(function() writefile(SETTINGS_FILE, encoded) end)
-	end
-end
-
-local function loadConfig()
-	local raw = nil
-	if type(isfile) == "function" and type(readfile) == "function" then
-		pcall(function()
-			if isfile(SETTINGS_FILE) then raw = readfile(SETTINGS_FILE) end
-		end)
-	end
-	if type(raw) ~= "string" then
-		pcall(function() raw = localPlayer:GetAttribute("KK_V20_CFG") end)
-	end
-	if type(raw) == "string" then
-		local ok, dec = pcall(function() return HttpService:JSONDecode(raw) end)
-		if ok and type(dec) == "table" then
-			for k, v in pairs(dec) do
-				if state[k] ~= nil and type(v) == type(state[k]) then
-					state[k] = v
-				end
-			end
-		end
-	end
-end
-
-pcall(loadConfig)
--- ការពារកុំឱ្យ Auto Revive បើកដោយស្វ័យប្រវត្តិពេល execute ដំបូង (ការពារលោតទៅ Vote Map)
-state.autoRevive = false
-state.freeCam = false
-state.nameScale = math.clamp(tonumber(state.nameScale) or 1.0, MIN_NAME_SCALE, MAX_NAME_SCALE)
-state.nameColorIdx = math.clamp(math.floor(tonumber(state.nameColorIdx) or 1), 1, #NAME_COLOR_SWATCHES)
-state.killerColorIdx = math.clamp(math.floor(tonumber(state.killerColorIdx) or 1), 1, #KILLER_COLOR_SWATCHES)
-
--- ================= GUI ROOT =================
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "KON_KHMER_Hub"
-screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = playerGui
 
 local tracerLayer = Instance.new("Frame")
 tracerLayer.Size = UDim2.new(1, 0, 1, 0)
@@ -231,70 +371,22 @@ tracerLayer.BackgroundTransparency = 1
 tracerLayer.ZIndex = 1
 tracerLayer.Parent = screenGui
 
-local openBtn = Instance.new("ImageButton")
-openBtn.Size = UDim2.new(0, 44, 0, 44)
-openBtn.Position = UDim2.new(0.5, -22, 0.03, 0)
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 42, 0, 42)
+openBtn.Position = UDim2.new(0.5, -21, 0.03, 0)
 openBtn.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+openBtn.Text = "KK"
+openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+openBtn.TextSize = 12
+openBtn.Font = Enum.Font.GothamBold
 openBtn.Active = true
 openBtn.Draggable = true
-openBtn.ZIndex = 10
+openBtn.ZIndex = 12
 openBtn.Parent = screenGui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 local openStroke = Instance.new("UIStroke", openBtn)
 openStroke.Color = Color3.fromRGB(235, 52, 72)
 openStroke.Thickness = 2
-
-local openLbl = Instance.new("TextLabel")
-openLbl.Size = UDim2.new(1, 0, 1, 0)
-openLbl.BackgroundTransparency = 1
-openLbl.Text = "KK"
-openLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-openLbl.TextSize = 12
-openLbl.Font = Enum.Font.GothamBold
-openLbl.Parent = openBtn
-
--- Notification Box (Middle-Right Edge)
-local notifLbl = Instance.new("TextLabel")
-notifLbl.Size = UDim2.new(0, 176, 0, 24)
-notifLbl.Position = UDim2.new(1, -186, 0.5, -12)
-notifLbl.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
-notifLbl.BackgroundTransparency = 0.12
-notifLbl.TextColor3 = Color3.fromRGB(242, 247, 255)
-notifLbl.TextSize = 9
-notifLbl.Font = Enum.Font.GothamBold
-notifLbl.TextTruncate = Enum.TextTruncate.AtEnd
-notifLbl.Visible = false
-notifLbl.ZIndex = 14
-notifLbl.Parent = screenGui
-Instance.new("UICorner", notifLbl).CornerRadius = UDim.new(0, 6)
-local notifStroke = Instance.new("UIStroke", notifLbl)
-notifStroke.Color = Color3.fromRGB(54, 118, 235)
-notifStroke.Thickness = 1
-
-local function notify(msg, isEnabledState)
-	if unloaded then return end
-	notifSeq = notifSeq + 1
-	local seq = notifSeq
-	notifLbl.Text = " " .. tostring(msg)
-	if isEnabledState == true then
-		notifStroke.Color = Color3.fromRGB(62, 220, 130)
-		notifLbl.TextColor3 = Color3.fromRGB(190, 255, 215)
-	elseif isEnabledState == false then
-		notifStroke.Color = Color3.fromRGB(235, 72, 92)
-		notifLbl.TextColor3 = Color3.fromRGB(255, 195, 202)
-	else
-		notifStroke.Color = Color3.fromRGB(54, 118, 235)
-		notifLbl.TextColor3 = Color3.fromRGB(242, 247, 255)
-	end
-	notifLbl.Visible = true
-	task.delay(2, function()
-		if not unloaded and notifSeq == seq then notifLbl.Visible = false end
-	end)
-end
-
-local function notifyToggle(label, enabled)
-	notify(string.format("%s : %s", tostring(label), enabled and "ON" or "OFF"), enabled)
-end
 
 local alertLbl = Instance.new("TextLabel")
 alertLbl.Size = UDim2.new(0, 210, 0, 20)
@@ -304,7 +396,7 @@ alertLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 alertLbl.TextSize = 9
 alertLbl.Font = Enum.Font.GothamBold
 alertLbl.Visible = false
-alertLbl.ZIndex = 12
+alertLbl.ZIndex = 14
 alertLbl.Parent = screenGui
 Instance.new("UICorner", alertLbl).CornerRadius = UDim.new(0, 6)
 
@@ -316,7 +408,7 @@ radarFrame.BackgroundTransparency = 0.2
 radarFrame.Active = true
 radarFrame.Draggable = true
 radarFrame.Visible = state.radar
-radarFrame.ZIndex = 9
+radarFrame.ZIndex = 11
 radarFrame.Parent = screenGui
 Instance.new("UICorner", radarFrame).CornerRadius = UDim.new(1, 0)
 Instance.new("UIStroke", radarFrame).Color = Color3.fromRGB(64, 196, 255)
@@ -326,16 +418,14 @@ radarDotSelf.Size = UDim2.new(0, 6, 0, 6)
 radarDotSelf.Position = UDim2.new(0.5, -3, 0.5, -3)
 radarDotSelf.BackgroundColor3 = Color3.fromRGB(255, 255, 110)
 radarDotSelf.BorderSizePixel = 0
-radarDotSelf.ZIndex = 11
+radarDotSelf.ZIndex = 12
 radarDotSelf.Parent = radarFrame
 Instance.new("UICorner", radarDotSelf).CornerRadius = UDim.new(1, 0)
 
--- Main Window (Draggable Mirror Glass + Draggable Sheen)
 local mainWin = Instance.new("Frame")
 mainWin.Size = UDim2.new(0, 446, 0, 304)
 mainWin.Position = UDim2.new(0.03, 0, 0.14, 0)
 mainWin.BackgroundColor3 = Color3.fromRGB(13, 15, 20)
-mainWin.BackgroundTransparency = 0
 mainWin.BorderSizePixel = 0
 mainWin.ClipsDescendants = true
 mainWin.Active = true
@@ -352,30 +442,6 @@ local uiScale = Instance.new("UIScale")
 uiScale.Scale = (SCALE_OPTS[state.scaleIdx] and SCALE_OPTS[state.scaleIdx].scale) or 0.85
 uiScale.Parent = mainWin
 
--- Mirror Glass Sheen Layer (Draggable Reflection Light)
-local mirrorSheen = Instance.new("Frame")
-mirrorSheen.Name = "MirrorSheen"
-mirrorSheen.Size = UDim2.new(1.5, 0, 1.5, 0)
-mirrorSheen.Position = UDim2.new(-0.25, 0, -0.25, 0)
-mirrorSheen.BackgroundColor3 = Color3.fromRGB(225, 242, 255)
-mirrorSheen.BackgroundTransparency = 0.86
-mirrorSheen.BorderSizePixel = 0
-mirrorSheen.ZIndex = 9
-mirrorSheen.Visible = false
-mirrorSheen.Parent = mainWin
-
-local sheenGrad = Instance.new("UIGradient")
-sheenGrad.Rotation = 35
-sheenGrad.Transparency = NumberSequence.new({
-	NumberSequenceKeypoint.new(0.00, 0.96),
-	NumberSequenceKeypoint.new(0.32, 0.68),
-	NumberSequenceKeypoint.new(0.50, 0.36),
-	NumberSequenceKeypoint.new(0.68, 0.68),
-	NumberSequenceKeypoint.new(1.00, 0.96),
-})
-sheenGrad.Parent = mirrorSheen
-
--- Sidebar
 local sideBar = Instance.new("Frame")
 sideBar.Size = UDim2.new(0, 116, 1, 0)
 sideBar.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
@@ -407,27 +473,12 @@ subLbl.TextXAlignment = Enum.TextXAlignment.Left
 subLbl.ZIndex = 6
 subLbl.Parent = sideBar
 
-local navSearchBox = Instance.new("TextBox")
-navSearchBox.Size = UDim2.new(1, -14, 0, 18)
-navSearchBox.Position = UDim2.new(0, 7, 0, 36)
-navSearchBox.BackgroundColor3 = Color3.fromRGB(21, 24, 32)
-navSearchBox.TextColor3 = Color3.fromRGB(238, 242, 252)
-navSearchBox.PlaceholderText = "Search..."
-navSearchBox.PlaceholderColor3 = Color3.fromRGB(120, 130, 152)
-navSearchBox.Text = ""
-navSearchBox.ClearTextOnFocus = false
-navSearchBox.TextSize = 9
-navSearchBox.Font = Enum.Font.Gotham
-navSearchBox.ZIndex = 6
-navSearchBox.Parent = sideBar
-Instance.new("UICorner", navSearchBox).CornerRadius = UDim.new(0, 5)
-
 local navNames = { "Home", "General", "Items", "Remotes", "Settings" }
 local navButtons = {}
 for i, name in ipairs(navNames) do
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -14, 0, 20)
-	b.Position = UDim2.new(0, 7, 0, 58 + (i - 1) * 23)
+	b.Size = UDim2.new(1, -14, 0, 21)
+	b.Position = UDim2.new(0, 7, 0, 40 + (i - 1) * 24)
 	b.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 	b.TextColor3 = Color3.fromRGB(170, 178, 198)
 	b.Text = "  " .. name
@@ -474,7 +525,6 @@ footerTxt.TextXAlignment = Enum.TextXAlignment.Left
 footerTxt.ZIndex = 7
 footerTxt.Parent = footerCard
 
--- Right Area
 local rightArea = Instance.new("Frame")
 rightArea.Size = UDim2.new(1, -116, 1, 0)
 rightArea.Position = UDim2.new(0, 116, 0, 0)
@@ -520,7 +570,7 @@ scaleTopBtn.Size = UDim2.new(0, 34, 0, 18)
 scaleTopBtn.Position = UDim2.new(1, -64, 0.5, -9)
 scaleTopBtn.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
 scaleTopBtn.TextColor3 = Color3.fromRGB(220, 226, 242)
-scaleTopBtn.Text = "85%"
+scaleTopBtn.Text = (SCALE_OPTS[state.scaleIdx] and SCALE_OPTS[state.scaleIdx].label) or "85%"
 scaleTopBtn.TextSize = 9
 scaleTopBtn.Font = Enum.Font.GothamBold
 scaleTopBtn.ZIndex = 7
@@ -590,7 +640,6 @@ bottomR.TextXAlignment = Enum.TextXAlignment.Right
 bottomR.ZIndex = 8
 bottomR.Parent = bottomBar
 
--- ================= CARD & WIDGET HELPERS =================
 local cardRegistry = {}
 
 local function makeCard(parent, title, col, yPos, bodyH)
@@ -1020,7 +1069,6 @@ local function makeInfo(parent, txt, yPos)
 	return l
 end
 
--- ================= PAGES =================
 local pages = {}
 for _, name in ipairs(navNames) do
 	local p = Instance.new("ScrollingFrame")
@@ -1035,22 +1083,22 @@ for _, name in ipairs(navNames) do
 	pages[name] = p
 end
 
--- HOME
-local _, hL = makeCard(pages.Home, "Hub Overview", 1, 2, 140)
+-- Home Page
+local _, hL = makeCard(pages.Home, "Hub Overview", 1, 2, 130)
 makeInfo(hL, HUB_NAME .. " " .. VERSION_TAG .. " by " .. SCRIPT_AUTHOR, 3)
 local hStats = makeInfo(hL, "FPS: 60 | Alive: 0 | Exits: 0", 17)
 local hCopyTg = makeBtn(hL, "Copy Telegram", 33, Color3.fromRGB(54, 118, 235), Color3.fromRGB(255, 255, 255))
 local hHideOpen = makeBtn(hL, "Hide KK Icon : OFF", 53)
 local hGoSet = makeBtn(hL, "Go To Settings", 73)
 
-local _, hR = makeCard(pages.Home, "Server Actions", 2, 2, 140)
+local _, hR = makeCard(pages.Home, "Server Actions", 2, 2, 130)
 local hRejoin = makeBtn(hR, "Rejoin Server", 3, Color3.fromRGB(54, 118, 235), Color3.fromRGB(255, 255, 255))
 local hHop = makeBtn(hR, "Server Hop", 23)
 makeInfo(hR, "PlaceId: " .. tostring(game.PlaceId), 45)
 
--- GENERAL
+-- General Page
 local _, gL = makeCard(pages.General, "Movement", 1, 2, 212)
-local moveInfo = makeInfo(gL, "SPD: 1x (16) | JMP: 1x", 2)
+local moveInfo = makeInfo(gL, string.format("SPD: %.2gx (%g) | JMP: %.2gx", state.speedMult, BASE_SPEED * state.speedMult, state.jumpMult), 2)
 local setSpdLockVis, setSpdDropTxt, setJmpLockVis, setJmpDropTxt
 
 setSpdLockVis = makeCheckbox(gL, "Lock Speed", 16, state.speedLock, function(sv)
@@ -1152,7 +1200,7 @@ makeDropdown(gR2, "Range", 59, ALERT_OPTS[state.alertIdx].label, function(st)
 	st(rLbl); notify("Range : " .. rLbl); saveConfig(false)
 end)
 
--- ITEMS
+-- Items Page
 local _, iL = makeCard(pages.Items, "ESP & Camera", 1, 2, 260)
 local setNameVis = makeCheckbox(iL, "Name ESP", 2, state.nameEsp, function(sv)
 	state.nameEsp = not state.nameEsp; sv(state.nameEsp); notifyToggle("Name ESP", state.nameEsp); saveConfig(false)
@@ -1171,15 +1219,13 @@ end)
 local setNameSwatchIdx = makeColorSwatches(iL, "Name Color", 41, NAME_COLOR_SWATCHES, state.nameColorIdx, function(chosenIdx)
 	state.nameColorIdx = chosenIdx
 	local cName = NAME_COLOR_SWATCHES[chosenIdx] and NAME_COLOR_SWATCHES[chosenIdx].name or "Auto"
-	notify("Name Color : " .. cName)
-	saveConfig(false)
+	notify("Name Color : " .. cName); saveConfig(false)
 end)
 
 local setKillerSwatchIdx = makeColorSwatches(iL, "Killer Color", 63, KILLER_COLOR_SWATCHES, state.killerColorIdx, function(chosenIdx)
 	state.killerColorIdx = chosenIdx
 	local cName = KILLER_COLOR_SWATCHES[chosenIdx] and KILLER_COLOR_SWATCHES[chosenIdx].name or "Crimson"
-	notify("Killer Color : " .. cName)
-	saveConfig(false)
+	notify("Killer Color : " .. cName); saveConfig(false)
 end)
 
 local setBoxVis = makeCheckbox(iL, "Box ESP", 86, state.boxEsp, function(sv)
@@ -1255,7 +1301,7 @@ local setAutoRevVis = makeCheckbox(iR2, "Auto Revive", 41, state.autoRevive, fun
 	state.autoRevive = not state.autoRevive; sv(state.autoRevive); notifyToggle("Auto Revive", state.autoRevive)
 end)
 
--- REMOTES
+-- Remotes Page
 local _, rL = makeCard(pages.Remotes, "Remote Scanner", 1, 2, 196)
 local scanRemB = makeBtn(rL, "Scan Remotes", 3, Color3.fromRGB(54, 118, 235), Color3.fromRGB(255, 255, 255))
 scanRemB.Size = UDim2.new(0.56, -8, 0, 17)
@@ -1285,47 +1331,37 @@ makeDropdown(rR, "Kind", 4, KIND_OPTS[state.kindIdx], function(st)
 	local kName = KIND_OPTS[state.kindIdx]
 	st(kName)
 	if rebuildRemotes then rebuildRemotes() end
-	notify("Kind : " .. kName)
-	saveConfig(false)
+	notify("Kind : " .. kName); saveConfig(false)
 end)
 makeCheckbox(rR, "Auto Copy First", 25, state.autoCopyRemote, function(sv)
 	state.autoCopyRemote = not state.autoCopyRemote; sv(state.autoCopyRemote); notifyToggle("Auto Copy First", state.autoCopyRemote); saveConfig(false)
 end)
 makeInfo(rR, "Tap Copy on any remote", 48)
 
--- SETTINGS
-local _, sL = makeCard(pages.Settings, "Appearance", 1, 2, 134)
+-- Settings Page (with Auto Save + Save Settings)
+local _, sL = makeCard(pages.Settings, "Appearance", 1, 2, 115)
 local applyTheme, applyMirrorGlass
 local setThemeTxt = makeDropdown(sL, "Theme", 4, THEMES[state.themeIdx].name, function(st)
 	state.themeIdx = (state.themeIdx % #THEMES) + 1
 	local tName = THEMES[state.themeIdx].name
 	st(tName)
 	if applyTheme then applyTheme() end
-	notify("Theme : " .. tName)
-	saveConfig(false)
+	notify("Theme : " .. tName); saveConfig(false)
 end)
 local setMirrorVis = makeCheckbox(sL, "Mirror Glass UI", 23, state.mirrorGlass, function(sv)
 	state.mirrorGlass = not state.mirrorGlass
 	sv(state.mirrorGlass)
 	if applyMirrorGlass then applyMirrorGlass() end
-	notifyToggle("Mirror Glass UI", state.mirrorGlass)
-	saveConfig(false)
+	notifyToggle("Mirror Glass UI", state.mirrorGlass); saveConfig(false)
 end)
-makeDropdown(sL, "BG Alpha", 42, tostring(ALPHA_OPTS[state.alphaIdx]), function(st)
-	state.alphaIdx = (state.alphaIdx % #ALPHA_OPTS) + 1
-	local aVal = tostring(ALPHA_OPTS[state.alphaIdx])
-	st(aVal); notify("BG Alpha : " .. aVal)
-	saveConfig(false)
-end)
-local setScaleTxt = makeDropdown(sL, "UI Scale", 62, SCALE_OPTS[state.scaleIdx].label, function(st)
+local setScaleTxt = makeDropdown(sL, "UI Scale", 42, SCALE_OPTS[state.scaleIdx].label, function(st)
 	state.scaleIdx = (state.scaleIdx % #SCALE_OPTS) + 1
 	local sc = SCALE_OPTS[state.scaleIdx]
 	uiScale.Scale = sc.scale
 	scaleTopBtn.Text = sc.label
-	st(sc.label); notify("UI Scale : " .. sc.label)
-	saveConfig(false)
+	st(sc.label); notify("UI Scale : " .. sc.label); saveConfig(false)
 end)
-makeCheckbox(sL, "Auto Save", 83, state.autoSave, function(sv)
+makeCheckbox(sL, "Auto Save", 63, state.autoSave, function(sv)
 	state.autoSave = not state.autoSave; sv(state.autoSave); notifyToggle("Auto Save", state.autoSave)
 	if state.autoSave then saveConfig(true) end
 end)
@@ -1335,86 +1371,50 @@ local saveB = makeBtn(sR, "Save Settings", 4, Color3.fromRGB(54, 118, 235), Colo
 local resetB = makeBtn(sR, "Reset All", 25)
 local unloadB = makeBtn(sR, "Unload Hub", 46, Color3.fromRGB(115, 34, 44), Color3.fromRGB(255, 225, 228))
 
--- ================= MIRROR SHEEN DRAG =================
-local sheenOffset = Vector2.new(0, 0)
-local sheenDragging = false
-local sheenLastPos = Vector2.zero
-
-mainWin.InputBegan:Connect(function(input)
-	if not state.mirrorGlass or not mirrorSheen.Visible then return end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		sheenDragging = true
-		sheenLastPos = Vector2.new(input.Position.X, input.Position.Y)
-	end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-	if not sheenDragging or not state.mirrorGlass then return end
-	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-		local cur = Vector2.new(input.Position.X, input.Position.Y)
-		local delta = cur - sheenLastPos
-		sheenLastPos = cur
-		sheenOffset = Vector2.new(
-			math.clamp(sheenOffset.X + delta.X * 0.0024, -0.35, 0.35),
-			math.clamp(sheenOffset.Y + delta.Y * 0.0024, -0.35, 0.35)
-		)
-		sheenGrad.Offset = sheenOffset
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		sheenDragging = false
-	end
-end)
-
--- ================= HELPERS & LOGIC =================
 applyMirrorGlass = function()
-	local g = state.mirrorGlass
-	mirrorSheen.Visible = g
-	mainWin.BackgroundColor3 = g and Color3.fromRGB(24, 29, 42) or Color3.fromRGB(13, 15, 20)
-	mainWin.BackgroundTransparency = g and 0.42 or 0
-	sideBar.BackgroundColor3 = g and Color3.fromRGB(20, 24, 36) or Color3.fromRGB(15, 17, 23)
-	sideBar.BackgroundTransparency = g and 0.36 or 0
-	rightArea.BackgroundColor3 = g and Color3.fromRGB(22, 26, 38) or Color3.fromRGB(14, 16, 21)
-	rightArea.BackgroundTransparency = g and 0.48 or 0
-	topBar.BackgroundColor3 = g and Color3.fromRGB(28, 34, 48) or Color3.fromRGB(16, 18, 24)
-	topBar.BackgroundTransparency = g and 0.32 or 0
-	bottomBar.BackgroundColor3 = g and Color3.fromRGB(28, 34, 48) or Color3.fromRGB(16, 18, 24)
-	bottomBar.BackgroundTransparency = g and 0.32 or 0
-	footerCard.BackgroundColor3 = g and Color3.fromRGB(32, 38, 54) or Color3.fromRGB(20, 23, 31)
-	footerCard.BackgroundTransparency = g and 0.35 or 0
-
-	winStroke.Color = g and Color3.fromRGB(210, 230, 255) or Color3.fromRGB(34, 38, 50)
-	winStroke.Transparency = g and 0.25 or 0
-	winStroke.Thickness = g and 1.5 or 1.2
-
-	mirrorTopBtn.BackgroundColor3 = g and Color3.fromRGB(62, 128, 245) or Color3.fromRGB(24, 28, 38)
-	mirrorTopBtn.TextColor3 = g and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 225, 255)
-
-	for _, entry in ipairs(cardRegistry) do
-		entry.card.BackgroundColor3 = g and Color3.fromRGB(26, 31, 45) or Color3.fromRGB(18, 20, 27)
-		entry.card.BackgroundTransparency = g and 0.45 or 0
-		entry.hdr.BackgroundColor3 = g and Color3.fromRGB(34, 40, 58) or Color3.fromRGB(22, 25, 34)
-		entry.hdr.BackgroundTransparency = g and 0.35 or 0
-		entry.st.Color = g and Color3.fromRGB(190, 218, 255) or Color3.fromRGB(32, 36, 48)
-		entry.st.Transparency = g and 0.45 or 0
-	end
+	pcall(function()
+		local g = state.mirrorGlass
+		mainWin.BackgroundColor3 = g and Color3.fromRGB(24, 29, 42) or Color3.fromRGB(13, 15, 20)
+		mainWin.BackgroundTransparency = g and 0.42 or 0
+		sideBar.BackgroundColor3 = g and Color3.fromRGB(20, 24, 36) or Color3.fromRGB(15, 17, 23)
+		sideBar.BackgroundTransparency = g and 0.36 or 0
+		rightArea.BackgroundColor3 = g and Color3.fromRGB(22, 26, 38) or Color3.fromRGB(14, 16, 21)
+		rightArea.BackgroundTransparency = g and 0.48 or 0
+		topBar.BackgroundColor3 = g and Color3.fromRGB(28, 34, 48) or Color3.fromRGB(16, 18, 24)
+		topBar.BackgroundTransparency = g and 0.32 or 0
+		bottomBar.BackgroundColor3 = g and Color3.fromRGB(28, 34, 48) or Color3.fromRGB(16, 18, 24)
+		bottomBar.BackgroundTransparency = g and 0.32 or 0
+		footerCard.BackgroundColor3 = g and Color3.fromRGB(32, 38, 54) or Color3.fromRGB(20, 23, 31)
+		footerCard.BackgroundTransparency = g and 0.35 or 0
+		winStroke.Color = g and Color3.fromRGB(210, 230, 255) or Color3.fromRGB(34, 38, 50)
+		winStroke.Transparency = g and 0.25 or 0
+		winStroke.Thickness = g and 1.5 or 1.2
+		mirrorTopBtn.BackgroundColor3 = g and Color3.fromRGB(62, 128, 245) or Color3.fromRGB(24, 28, 38)
+		mirrorTopBtn.TextColor3 = g and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 225, 255)
+		for _, entry in ipairs(cardRegistry) do
+			entry.card.BackgroundColor3 = g and Color3.fromRGB(26, 31, 45) or Color3.fromRGB(18, 20, 27)
+			entry.card.BackgroundTransparency = g and 0.45 or 0
+			entry.hdr.BackgroundColor3 = g and Color3.fromRGB(34, 40, 58) or Color3.fromRGB(22, 25, 34)
+			entry.hdr.BackgroundTransparency = g and 0.35 or 0
+			entry.st.Color = g and Color3.fromRGB(190, 218, 255) or Color3.fromRGB(32, 36, 48)
+			entry.st.Transparency = g and 0.45 or 0
+		end
+	end)
 end
 
 applyNameTagSize = function()
-	local sc = math.clamp(tonumber(state.nameScale) or 1.0, MIN_NAME_SCALE, MAX_NAME_SCALE)
-	local w = math.floor(BASE_NAME_W * sc + 0.5)
-	local h = math.floor(BASE_NAME_H * sc + 0.5)
-	local tSize = math.clamp(math.floor(BASE_NAME_TEXT * sc + 0.5), 7, 16)
-	for _, v in pairs(visuals) do
-		if v and v.tag and v.txt then
-			pcall(function()
+	pcall(function()
+		local sc = math.clamp(tonumber(state.nameScale) or 1.0, MIN_NAME_SCALE, MAX_NAME_SCALE)
+		local w = math.floor(BASE_NAME_W * sc + 0.5)
+		local h = math.floor(BASE_NAME_H * sc + 0.5)
+		local tSize = math.clamp(math.floor(BASE_NAME_TEXT * sc + 0.5), 7, 16)
+		for _, v in pairs(visuals) do
+			if v and v.tag and v.txt then
 				v.tag.Size = UDim2.new(0, w, 0, h)
 				v.txt.TextSize = tSize
-			end)
+			end
 		end
-	end
+	end)
 end
 
 local function isKiller(plr)
@@ -1436,7 +1436,6 @@ local function isKiller(plr)
 	return found
 end
 
--- ពិនិត្យថា player នៅ Lobby ឬកន្លែង Vote Map ឬអត់ (ការពារកុំឱ្យ TP ទៅ Lobby / Vote Map)
 local function isPlayerInLobby(plr)
 	if not plr then return true end
 	local inLobby = false
@@ -1444,24 +1443,18 @@ local function isPlayerInLobby(plr)
 		if plr.Team then
 			local tn = string.lower(plr.Team.Name)
 			if string.find(tn, "lobby", 1, true) or string.find(tn, "neutral", 1, true) or string.find(tn, "spectat", 1, true) or string.find(tn, "wait", 1, true) then
-				inLobby = true
-				return
+				inLobby = true; return
 			end
 		end
 		local char = plr.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if not root then
-			inLobby = true
-			return
-		end
+		if not root then inLobby = true; return end
 		if char:GetAttribute("InLobby") == true or plr:GetAttribute("InLobby") == true or char:GetAttribute("Lobby") == true then
-			inLobby = true
-			return
+			inLobby = true; return
 		end
 		for _, obj in ipairs(workspace:GetDescendants()) do
 			if obj:IsA("SpawnLocation") and (obj.Position - root.Position).Magnitude <= 55 then
-				inLobby = true
-				return
+				inLobby = true; return
 			end
 		end
 	end)
@@ -1482,10 +1475,6 @@ local function isPlayerDowned(plr)
 		return true
 	end
 	return false
-end
-
-local function isLocalPlayerDowned()
-	return isPlayerDowned(localPlayer)
 end
 
 local function getNearestKillerDistFrom(pos)
@@ -1518,19 +1507,17 @@ local function triggerRescuePrompts(targetChar, targetRoot)
 				end
 				if pos and (pos - targetRoot.Position).Magnitude <= (obj.MaxActivationDistance + 12) then
 					local actLow = string.lower(tostring(obj.ActionText) .. " " .. tostring(obj.ObjectText) .. " " .. tostring(obj.Name))
-					-- មិនចុច prompt vote ឬ map ដាច់ខាត
-					if string.find(actLow, "vote", 1, true) or string.find(actLow, "map", 1, true) or string.find(actLow, "shop", 1, true) then
-						continue
-					end
-					if string.find(actLow, "rescue", 1, true)
-						or string.find(actLow, "revive", 1, true)
-						or string.find(actLow, "lift", 1, true)
-						or string.find(actLow, "carry", 1, true)
-						or string.find(actLow, "save", 1, true)
-						or string.find(actLow, "help", 1, true)
-						or obj:IsDescendantOf(targetChar)
-					then
-						fireproximityprompt(obj)
+					if not string.find(actLow, "vote", 1, true) and not string.find(actLow, "map", 1, true) and not string.find(actLow, "shop", 1, true) then
+						if string.find(actLow, "rescue", 1, true)
+							or string.find(actLow, "revive", 1, true)
+							or string.find(actLow, "lift", 1, true)
+							or string.find(actLow, "carry", 1, true)
+							or string.find(actLow, "save", 1, true)
+							or string.find(actLow, "help", 1, true)
+							or obj:IsDescendantOf(targetChar)
+						then
+							pcall(function() fireproximityprompt(obj) end)
+						end
 					end
 				end
 			end
@@ -1540,7 +1527,7 @@ end
 
 local function rescuePlayerAndReturn(targetPlr, isAuto)
 	if rescueBusy or unloaded then return end
-	if isAuto and (isLocalPlayerDowned() or isPlayerInLobby(localPlayer)) then return end
+	if isAuto and (isPlayerDowned(localPlayer) or isPlayerInLobby(localPlayer)) then return end
 	if isAuto and isPlayerInLobby(targetPlr) then return end
 
 	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1549,85 +1536,45 @@ local function rescuePlayerAndReturn(targetPlr, isAuto)
 		if not isAuto then notify("Target not ready") end
 		return
 	end
-
-	-- បើ target នៅឆ្ងាយពេក (ឧទាហរណ៍នៅ Lobby ផ្សេងពី Map) ហាម teleport
-	if isAuto and (myRoot.Position - tRoot.Position).Magnitude > MAX_REVIVE_DIST then
-		return
-	end
+	if isAuto and (myRoot.Position - tRoot.Position).Magnitude > MAX_REVIVE_DIST then return end
 
 	rescueBusy = true
-
 	task.spawn(function()
-		if isAuto and AUTO_REV_DELAY > 0 then
-			local waited = 0
-			while waited < AUTO_REV_DELAY and not unloaded do
-				if isLocalPlayerDowned() or isPlayerInLobby(localPlayer) or isPlayerInLobby(targetPlr) then
-					rescueBusy = false
-					return
-				end
-				local curTRoot = targetPlr.Character and targetPlr.Character:FindFirstChild("HumanoidRootPart")
-				local curMyRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
-				if not targetPlr.Parent or not curTRoot or not curMyRoot or not isPlayerDowned(targetPlr) then
-					rescueBusy = false
-					return
-				end
-				if (curMyRoot.Position - curTRoot.Position).Magnitude > MAX_REVIVE_DIST then
-					rescueBusy = false
-					return
-				end
-				if getNearestKillerDistFrom(curTRoot.Position) < SAFE_KILLER_DIST then
-					notify("Killer near target, waiting...")
-				end
-				task.wait(0.25)
-				waited = waited + 0.25
-			end
-		end
-
+		if isAuto then task.wait(1.2) end
 		local maxSteps = isAuto and 2 or 3
 		for step = 1, maxSteps do
 			if unloaded or not targetPlr.Parent or not targetPlr.Character then break end
-			if isAuto and (isLocalPlayerDowned() or isPlayerInLobby(localPlayer) or isPlayerInLobby(targetPlr)) then
-				break
-			end
 			local curTRoot = targetPlr.Character:FindFirstChild("HumanoidRootPart")
 			local curMyRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
 			if not curTRoot or not curTRoot.Parent or not curMyRoot then break end
-
-			if isAuto and (curMyRoot.Position - curTRoot.Position).Magnitude > MAX_REVIVE_DIST then
-				break
-			end
-
 			if isAuto and getNearestKillerDistFrom(curTRoot.Position) < SAFE_KILLER_DIST then
 				notify("Abort: Killer too close!")
 				break
 			end
-
 			pcall(function()
-				if step == 1 then
-					notify("Rev TP -> " .. targetPlr.DisplayName, true)
-				end
+				if step == 1 then notify("Rev TP -> " .. targetPlr.DisplayName, true) end
 				curMyRoot.CFrame = curTRoot.CFrame * CFrame.new(0, 1.8, 3.8)
 				triggerRescuePrompts(targetPlr.Character, curTRoot)
 			end)
-
 			task.wait(0.5)
-			if isAuto and (not isPlayerDowned(targetPlr) or isPlayerInLobby(targetPlr)) then break end
+			if isAuto and not isPlayerDowned(targetPlr) then break end
 		end
-
 		rescueBusy = false
 	end)
 end
 
 applyTheme = function()
-	local th = THEMES[state.themeIdx] or THEMES[1]
-	openStroke.Color = th.accent
-	brandLbl.TextColor3 = th.brand
-	setThemeTxt(th.name)
-	for name, b in pairs(navButtons) do
-		local active = (name == state.tab)
-		b.BackgroundColor3 = active and Color3.fromRGB(24, 28, 38) or Color3.fromRGB(15, 17, 23)
-		b.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(170, 178, 198)
-	end
+	pcall(function()
+		local th = THEMES[state.themeIdx] or THEMES[1]
+		openStroke.Color = th.accent
+		brandLbl.TextColor3 = th.brand
+		setThemeTxt(th.name)
+		for name, b in pairs(navButtons) do
+			local active = (name == state.tab)
+			b.BackgroundColor3 = active and Color3.fromRGB(24, 28, 38) or Color3.fromRGB(15, 17, 23)
+			b.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(170, 178, 198)
+		end
+	end)
 end
 
 local function switchTab(name)
@@ -1649,74 +1596,65 @@ for name, b in pairs(navButtons) do
 	b.MouseButton1Click:Connect(function() switchTab(name) end)
 end
 
-navSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
-	local q = string.lower(navSearchBox.Text or "")
-	local y = 58
-	for _, name in ipairs(navNames) do
-		local b = navButtons[name]
-		local ok = (q == "") or string.find(string.lower(name), q, 1, true) ~= nil
-		b.Visible = ok
-		if ok then b.Position = UDim2.new(0, 7, 0, y); y = y + 23 end
-	end
-end)
-
 rebuildRemotes = function()
-	for _, r in ipairs(remoteRows) do if r.Parent then r:Destroy() end end
-	remoteRows = {}
-	local kindF = KIND_OPTS[state.kindIdx] or "All"
-	local q = string.lower(remSearch.Text or "")
-	local shown = 0
-	local copiedFirst = false
-	for i, item in ipairs(scannedRemotes) do
-		local okKind = (kindF == "All") or (item.kind == kindF)
-		local okTxt = (q == "") or string.find(string.lower(item.name), q, 1, true) ~= nil
-		if okKind and okTxt then
-			shown = shown + 1
-			if state.autoCopyRemote and not copiedFirst then
-				copiedFirst = true
-				copyText(item.path)
+	pcall(function()
+		for _, r in ipairs(remoteRows) do if r.Parent then r:Destroy() end end
+		remoteRows = {}
+		local kindF = KIND_OPTS[state.kindIdx] or "All"
+		local q = string.lower(remSearch.Text or "")
+		local shown = 0
+		local copiedFirst = false
+		for i, item in ipairs(scannedRemotes) do
+			local okKind = (kindF == "All") or (item.kind == kindF)
+			local okTxt = (q == "") or string.find(string.lower(item.name), q, 1, true) ~= nil
+			if okKind and okTxt then
+				shown = shown + 1
+				if state.autoCopyRemote and not copiedFirst then
+					copiedFirst = true
+					copyText(item.path)
+				end
+				local row = Instance.new("Frame")
+				row.Size = UDim2.new(1, 0, 0, 18)
+				row.BackgroundColor3 = Color3.fromRGB(21, 24, 32)
+				row.BorderSizePixel = 0
+				row.LayoutOrder = i
+				row.ZIndex = 10
+				row.Parent = remScroll
+				Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
+
+				local l = Instance.new("TextLabel")
+				l.Size = UDim2.new(1, -40, 1, 0)
+				l.Position = UDim2.new(0, 5, 0, 0)
+				l.BackgroundTransparency = 1
+				l.Text = "[" .. item.kind .. "] " .. item.name
+				l.TextColor3 = Color3.fromRGB(160, 215, 255)
+				l.TextSize = 8
+				l.Font = Enum.Font.GothamBold
+				l.TextXAlignment = Enum.TextXAlignment.Left
+				l.TextTruncate = Enum.TextTruncate.AtEnd
+				l.ZIndex = 11
+				l.Parent = row
+
+				local cp = Instance.new("TextButton")
+				cp.Size = UDim2.new(0, 34, 0, 13)
+				cp.Position = UDim2.new(1, -37, 0.5, -6.5)
+				cp.BackgroundColor3 = Color3.fromRGB(34, 98, 72)
+				cp.TextColor3 = Color3.fromRGB(215, 255, 230)
+				cp.Text = "Copy"
+				cp.TextSize = 8
+				cp.Font = Enum.Font.GothamBold
+				cp.ZIndex = 11
+				cp.Parent = row
+				Instance.new("UICorner", cp).CornerRadius = UDim.new(0, 4)
+				cp.MouseButton1Click:Connect(function()
+					copyText(item.path)
+					notify("Copied: " .. item.name, true)
+				end)
+				table.insert(remoteRows, row)
 			end
-			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, 0, 0, 18)
-			row.BackgroundColor3 = Color3.fromRGB(21, 24, 32)
-			row.BorderSizePixel = 0
-			row.LayoutOrder = i
-			row.ZIndex = 10
-			row.Parent = remScroll
-			Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
-
-			local l = Instance.new("TextLabel")
-			l.Size = UDim2.new(1, -40, 1, 0)
-			l.Position = UDim2.new(0, 5, 0, 0)
-			l.BackgroundTransparency = 1
-			l.Text = "[" .. item.kind .. "] " .. item.name
-			l.TextColor3 = Color3.fromRGB(160, 215, 255)
-			l.TextSize = 8
-			l.Font = Enum.Font.GothamBold
-			l.TextXAlignment = Enum.TextXAlignment.Left
-			l.TextTruncate = Enum.TextTruncate.AtEnd
-			l.ZIndex = 11
-			l.Parent = row
-
-			local cp = Instance.new("TextButton")
-			cp.Size = UDim2.new(0, 34, 0, 13)
-			cp.Position = UDim2.new(1, -37, 0.5, -6.5)
-			cp.BackgroundColor3 = Color3.fromRGB(34, 98, 72)
-			cp.TextColor3 = Color3.fromRGB(215, 255, 230)
-			cp.Text = "Copy"
-			cp.TextSize = 8
-			cp.Font = Enum.Font.GothamBold
-			cp.ZIndex = 11
-			cp.Parent = row
-			Instance.new("UICorner", cp).CornerRadius = UDim.new(0, 4)
-			cp.MouseButton1Click:Connect(function()
-				copyText(item.path)
-				notify("Copied: " .. item.name)
-			end)
-			table.insert(remoteRows, row)
 		end
-	end
-	remCountLbl.Text = string.format("Show: %d/%d", shown, #scannedRemotes)
+		remCountLbl.Text = string.format("Show: %d/%d", shown, #scannedRemotes)
+	end)
 end
 
 scanRemB.MouseButton1Click:Connect(function()
@@ -1733,111 +1671,113 @@ scanRemB.MouseButton1Click:Connect(function()
 		end)
 	end
 	rebuildRemotes()
-	notify("Scanned " .. tostring(#scannedRemotes) .. " remotes")
+	notify("Scanned " .. tostring(#scannedRemotes) .. " remotes", true)
 end)
 
 remSearch:GetPropertyChangedSignal("Text"):Connect(rebuildRemotes)
 
 local function rebuildPlayers()
-	for uid, row in pairs(playerRows) do
-		local p = Players:GetPlayerByUserId(uid)
-		if not p or p == localPlayer then
-			if row.Parent then row:Destroy() end
-			playerRows[uid] = nil
-		end
-	end
-	local mode = FILTER_OPTS[state.filterIdx] or "All"
-	local q = string.lower(plrSearch.Text or "")
-	local visCount, totCount, ord = 0, 0, 0
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= localPlayer then
-			totCount = totCount + 1; ord = ord + 1
-			local k = isKiller(p)
-			local okMode = (mode == "All") or (mode == "Killer" and k) or (mode == "Survivor" and not k)
-			local okTxt = (q == "") or string.find(string.lower(p.DisplayName), q, 1, true) ~= nil
-			local ok = okMode and okTxt
-			if ok then visCount = visCount + 1 end
-			local row = playerRows[p.UserId]
-			if not row then
-				row = Instance.new("Frame")
-				row.Size = UDim2.new(1, 0, 0, 18)
-				row.BackgroundColor3 = Color3.fromRGB(21, 24, 32)
-				row.BorderSizePixel = 0
-				row.LayoutOrder = ord
-				row.Visible = ok
-				row.ZIndex = 10
-				row.Parent = plrScroll
-				Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
-
-				local nl = Instance.new("TextLabel")
-				nl.Size = UDim2.new(1, -80, 1, 0)
-				nl.Position = UDim2.new(0, 4, 0, 0)
-				nl.BackgroundTransparency = 1
-				nl.Text = p.DisplayName
-				nl.TextColor3 = Color3.fromRGB(225, 232, 248)
-				nl.TextSize = 8
-				nl.Font = Enum.Font.GothamBold
-				nl.TextXAlignment = Enum.TextXAlignment.Left
-				nl.TextTruncate = Enum.TextTruncate.AtEnd
-				nl.ZIndex = 11
-				nl.Parent = row
-
-				local go = Instance.new("TextButton")
-				go.Size = UDim2.new(0, 22, 0, 13)
-				go.Position = UDim2.new(1, -25, 0.5, -6.5)
-				go.BackgroundColor3 = Color3.fromRGB(34, 98, 72)
-				go.TextColor3 = Color3.fromRGB(190, 255, 220)
-				go.Text = "Go"
-				go.TextSize = 8
-				go.Font = Enum.Font.GothamBold
-				go.ZIndex = 11
-				go.Parent = row
-				Instance.new("UICorner", go).CornerRadius = UDim.new(0, 3)
-				go.MouseButton1Click:Connect(function()
-					local r1 = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
-					local r2 = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-					if r1 and r2 then pcall(function() r1.CFrame = r2.CFrame * CFrame.new(0, 2, 3) end); notify("TP -> " .. p.DisplayName) end
-				end)
-
-				local rev = Instance.new("TextButton")
-				rev.Size = UDim2.new(0, 24, 0, 13)
-				rev.Position = UDim2.new(1, -51, 0.5, -6.5)
-				rev.BackgroundColor3 = Color3.fromRGB(54, 118, 235)
-				rev.TextColor3 = Color3.fromRGB(255, 255, 255)
-				rev.Text = "Rev"
-				rev.TextSize = 8
-				rev.Font = Enum.Font.GothamBold
-				rev.ZIndex = 11
-				rev.Parent = row
-				Instance.new("UICorner", rev).CornerRadius = UDim.new(0, 3)
-				rev.MouseButton1Click:Connect(function()
-					rescuePlayerAndReturn(p, false)
-				end)
-
-				local pin = Instance.new("TextButton")
-				pin.Size = UDim2.new(0, 22, 0, 13)
-				pin.Position = UDim2.new(1, -75, 0.5, -6.5)
-				pin.BackgroundColor3 = Color3.fromRGB(58, 28, 36)
-				pin.TextColor3 = Color3.fromRGB(255, 165, 175)
-				pin.Text = "Pin"
-				pin.TextSize = 8
-				pin.Font = Enum.Font.GothamBold
-				pin.ZIndex = 11
-				pin.Parent = row
-				Instance.new("UICorner", pin).CornerRadius = UDim.new(0, 3)
-				pin.MouseButton1Click:Connect(function()
-					pinnedUserId = (pinnedUserId == p.UserId) and nil or p.UserId
-					notify(pinnedUserId and ("Pinned: " .. p.DisplayName) or "Unpinned", pinnedUserId ~= nil)
-				end)
-
-				playerRows[p.UserId] = row
-			else
-				row.LayoutOrder = ord
-				row.Visible = ok
+	pcall(function()
+		for uid, row in pairs(playerRows) do
+			local p = Players:GetPlayerByUserId(uid)
+			if not p or p == localPlayer then
+				if row.Parent then row:Destroy() end
+				playerRows[uid] = nil
 			end
 		end
-	end
-	plrCountLbl.Text = string.format("PLAYERS (%d/%d)", visCount, totCount)
+		local mode = FILTER_OPTS[state.filterIdx] or "All"
+		local q = string.lower(plrSearch.Text or "")
+		local visCount, totCount, ord = 0, 0, 0
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= localPlayer then
+				totCount = totCount + 1; ord = ord + 1
+				local k = isKiller(p)
+				local okMode = (mode == "All") or (mode == "Killer" and k) or (mode == "Survivor" and not k)
+				local okTxt = (q == "") or string.find(string.lower(p.DisplayName), q, 1, true) ~= nil
+				local ok = okMode and okTxt
+				if ok then visCount = visCount + 1 end
+				local row = playerRows[p.UserId]
+				if not row then
+					row = Instance.new("Frame")
+					row.Size = UDim2.new(1, 0, 0, 18)
+					row.BackgroundColor3 = Color3.fromRGB(21, 24, 32)
+					row.BorderSizePixel = 0
+					row.LayoutOrder = ord
+					row.Visible = ok
+					row.ZIndex = 10
+					row.Parent = plrScroll
+					Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
+
+					local nl = Instance.new("TextLabel")
+					nl.Size = UDim2.new(1, -80, 1, 0)
+					nl.Position = UDim2.new(0, 4, 0, 0)
+					nl.BackgroundTransparency = 1
+					nl.Text = p.DisplayName
+					nl.TextColor3 = Color3.fromRGB(225, 232, 248)
+					nl.TextSize = 8
+					nl.Font = Enum.Font.GothamBold
+					nl.TextXAlignment = Enum.TextXAlignment.Left
+					nl.TextTruncate = Enum.TextTruncate.AtEnd
+					nl.ZIndex = 11
+					nl.Parent = row
+
+					local go = Instance.new("TextButton")
+					go.Size = UDim2.new(0, 22, 0, 13)
+					go.Position = UDim2.new(1, -25, 0.5, -6.5)
+					go.BackgroundColor3 = Color3.fromRGB(34, 98, 72)
+					go.TextColor3 = Color3.fromRGB(190, 255, 220)
+					go.Text = "Go"
+					go.TextSize = 8
+					go.Font = Enum.Font.GothamBold
+					go.ZIndex = 11
+					go.Parent = row
+					Instance.new("UICorner", go).CornerRadius = UDim.new(0, 3)
+					go.MouseButton1Click:Connect(function()
+						local r1 = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+						local r2 = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+						if r1 and r2 then pcall(function() r1.CFrame = r2.CFrame * CFrame.new(0, 2, 3) end); notify("TP -> " .. p.DisplayName, true) end
+					end)
+
+					local rev = Instance.new("TextButton")
+					rev.Size = UDim2.new(0, 24, 0, 13)
+					rev.Position = UDim2.new(1, -51, 0.5, -6.5)
+					rev.BackgroundColor3 = Color3.fromRGB(54, 118, 235)
+					rev.TextColor3 = Color3.fromRGB(255, 255, 255)
+					rev.Text = "Rev"
+					rev.TextSize = 8
+					rev.Font = Enum.Font.GothamBold
+					rev.ZIndex = 11
+					rev.Parent = row
+					Instance.new("UICorner", rev).CornerRadius = UDim.new(0, 3)
+					rev.MouseButton1Click:Connect(function()
+						rescuePlayerAndReturn(p, false)
+					end)
+
+					local pin = Instance.new("TextButton")
+					pin.Size = UDim2.new(0, 22, 0, 13)
+					pin.Position = UDim2.new(1, -75, 0.5, -6.5)
+					pin.BackgroundColor3 = Color3.fromRGB(58, 28, 36)
+					pin.TextColor3 = Color3.fromRGB(255, 165, 175)
+					pin.Text = "Pin"
+					pin.TextSize = 8
+					pin.Font = Enum.Font.GothamBold
+					pin.ZIndex = 11
+					pin.Parent = row
+					Instance.new("UICorner", pin).CornerRadius = UDim.new(0, 3)
+					pin.MouseButton1Click:Connect(function()
+						pinnedUserId = (pinnedUserId == p.UserId) and nil or p.UserId
+						notify(pinnedUserId and ("Pinned: " .. p.DisplayName) or "Unpinned", pinnedUserId ~= nil)
+					end)
+
+					playerRows[p.UserId] = row
+				else
+					row.LayoutOrder = ord
+					row.Visible = ok
+				end
+			end
+		end
+		plrCountLbl.Text = string.format("PLAYERS (%d/%d)", visCount, totCount)
+	end)
 end
 
 local function attachPlr(plr)
@@ -1851,8 +1791,8 @@ local function attachPlr(plr)
 			visuals[plr] = nil
 		end
 		task.spawn(function()
-			local hum = char:WaitForChild("Humanoid", 6)
-			local head = char:WaitForChild("Head", 6)
+			local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 6)
+			local head = char:FindFirstChild("Head") or char:WaitForChild("Head", 6)
 			if not hum or not head or unloaded then return end
 			local box = Instance.new("Highlight")
 			box.Adornee = char
@@ -1902,7 +1842,6 @@ Players.PlayerRemoving:Connect(function(p)
 	rebuildPlayers()
 end)
 
--- BUTTON CONNECTIONS
 mirrorTopBtn.MouseButton1Click:Connect(function()
 	state.mirrorGlass = not state.mirrorGlass
 	setMirrorVis(state.mirrorGlass)
@@ -1911,8 +1850,8 @@ mirrorTopBtn.MouseButton1Click:Connect(function()
 	notifyToggle("Mirror Glass UI", state.mirrorGlass)
 end)
 
-tgBtn.MouseButton1Click:Connect(function() copyText(TELEGRAM_URL); notify("Copied Telegram") end)
-hCopyTg.MouseButton1Click:Connect(function() copyText(TELEGRAM_URL); notify("Copied Telegram") end)
+tgBtn.MouseButton1Click:Connect(function() copyText(TELEGRAM_URL); notify("Copied Telegram", true) end)
+hCopyTg.MouseButton1Click:Connect(function() copyText(TELEGRAM_URL); notify("Copied Telegram", true) end)
 hHideOpen.MouseButton1Click:Connect(function()
 	openBtn.Visible = not openBtn.Visible
 	hHideOpen.Text = openBtn.Visible and "Hide KK Icon : OFF" or "Hide KK Icon : ON"
@@ -2028,8 +1967,6 @@ resetB.MouseButton1Click:Connect(function()
 	state.nameEsp = false; state.boxEsp = false; state.exitEsp = false; state.tracer = false; state.freeCam = false
 	state.nameScale = 1.0; state.nameColorIdx = 1; state.killerColorIdx = 1; state.mirrorGlass = false
 	state.autoRevive = false
-	sheenOffset = Vector2.new(0, 0)
-	sheenGrad.Offset = sheenOffset
 	pinnedUserId = nil; spectatePlr = nil; followPlr = nil; radarFrame.Visible = false
 	setSpdLockVis(false); setJmpLockVis(false); setFbVis(false); setInfVis(false); setAfkVis(false)
 	setRadarVis(false); setNameVis(false); setBoxVis(false); setExitVis(false); setTraceVis(false); setCamVis(false)
@@ -2042,6 +1979,7 @@ resetB.MouseButton1Click:Connect(function()
 	pcall(function() Lighting.Brightness = origLight.b; Lighting.ClockTime = origLight.t; Lighting.FogEnd = origLight.f; Lighting.GlobalShadows = origLight.s end)
 	saveConfig(true); notify("Reset ✓", false)
 end)
+
 unloadB.MouseButton1Click:Connect(function()
 	unloaded = true
 	pcall(function() Lighting.Brightness = origLight.b; Lighting.ClockTime = origLight.t; Lighting.FogEnd = origLight.f; Lighting.GlobalShadows = origLight.s end)
@@ -2069,17 +2007,13 @@ applyTheme()
 applyMirrorGlass()
 applyNameTagSize()
 rebuildPlayers()
+notify("KON KHMER v20 Ready ✓", true)
 
 RunService.RenderStepped:Connect(function(dt)
 	if unloaded then return end
 	pcall(function()
 		if dt and dt > 0 then fps = math.floor(1 / dt) end
 		local now = os.clock()
-
-		if state.mirrorGlass and not sheenDragging then
-			local wave = math.sin(now * 0.9) * 0.18
-			sheenGrad.Offset = Vector2.new(sheenOffset.X + wave, sheenOffset.Y + (wave * 0.4))
-		end
 
 		local myChar = localPlayer.Character
 		local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
@@ -2092,7 +2026,7 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 
-		if state.autoRevive and not rescueBusy and not isLocalPlayerDowned() and not isPlayerInLobby(localPlayer) and myRoot and (now - lastAutoRevTime >= 3.0) then
+		if state.autoRevive and not rescueBusy and not isPlayerDowned(localPlayer) and not isPlayerInLobby(localPlayer) and myRoot and (now - lastAutoRevTime >= 3.0) then
 			for _, p in ipairs(Players:GetPlayers()) do
 				if p ~= localPlayer and isPlayerDowned(p) and not isPlayerInLobby(p) then
 					local tr = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
@@ -2247,5 +2181,3 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end)
 end)
-
-notify("KON KHMER v20 Anti-Lobby TP Ready ✓", true)
